@@ -1,0 +1,27 @@
+{
+  "note": "Element rows from the PRD's dictionary table. The painting may only place a row's primary or variants inside that row's element. The mountain row covers both the distant ranges and the main peak; the near-cliff row covers foreground rocks, the pavilion ledge and the dark rock beside the waterfall.",
+  "elements": [
+    { "id": "mountain", "name": "Mountains", "primary": "山", "variants": ["峰", "嶺"], "tone": "light grey far away, mid to dark on the main peak", "orientation": "upright" },
+    { "id": "cliff", "name": "Near cliffs and rocks", "primary": "岩", "variants": ["石", "崖"], "tone": "dark, high contrast", "orientation": "upright, slight jitter" },
+    { "id": "river", "name": "River", "primary": "水", "variants": ["波", "流", "江"], "tone": "light to mid grey", "orientation": "follows the flow" },
+    { "id": "waterfall", "name": "Waterfall", "primary": "瀑", "variants": ["泉"], "tone": "near white on dark rock", "orientation": "vertical, streaming" },
+    { "id": "mist", "name": "Mist", "primary": "霧", "variants": ["煙"], "tone": "very faint", "orientation": "drifting" },
+    { "id": "cloud", "name": "Clouds", "primary": "雲", "variants": ["氣"], "tone": "faint", "orientation": "drifting" },
+    { "id": "pine", "name": "Pines", "primary": "松", "variants": ["木", "林"], "tone": "darkest", "orientation": "upright" },
+    { "id": "moss", "name": "Foliage dots and moss", "primary": "葉", "variants": ["苔"], "tone": "dark", "orientation": "small, scattered" },
+    { "id": "pavilion", "name": "Pavilion", "primary": "亭", "variants": ["屋"], "tone": "dark", "orientation": "upright" },
+    { "id": "boat", "name": "Boat", "primary": "舟", "variants": [], "tone": "dark", "orientation": "upright" },
+    { "id": "fisherman", "name": "Fisherman", "primary": "人", "variants": ["漁"], "tone": "dark", "orientation": "upright" },
+    { "id": "moon", "name": "Moon", "primary": "月", "variants": [], "tone": "pale", "orientation": "upright" },
+    { "id": "bird", "name": "Birds", "primary": "鳥", "variants": [], "tone": "dark, tiny", "orientation": "upright" },
+    { "id": "seal", "name": "Seal", "primary": "賴", "variants": [], "tone": "cinnabar", "orientation": "upright, square border" }
+  ],
+  "shimmer": ["水", "波", "流"],
+  "inscription": {
+    "lines": ["行到水窮處", "坐看雲起時"],
+    "author": "Wang Wei 王維",
+    "poem": "終南別業 (My Retreat at Mount Zhongnan)",
+    "source": "全唐詩 卷126, checked against zh.wikisource.org/wiki/終南別業 (revision 1982349)",
+    "translation": "I walk to where the water ends, and sit to watch the clouds rise."
+  }
+}

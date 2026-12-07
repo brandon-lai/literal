@@ -1,0 +1,20 @@
+{
+  "name": "ink-and-characters",
+  "private": true,
+  "version": "1.0.0",
+  "description": "A shan shui painting made only of Chinese characters",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "glyphs": "python3 tools/build_glyphs.py",
+    "readings": "python3 tools/readings.py"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2",
+    "vite": "8.4.1",
+    "vitest": "5.1.2"
+  }
+}

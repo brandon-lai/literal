@@ -1,0 +1,480 @@
+{
+ "source": "Unicode Han Database (Unihan) 18.0, Unihan_Readings.txt",
+ "readings": {
+  "山": {
+   "pinyin": "shān",
+   "jyutping": "saan1",
+   "meaning": "mountain",
+   "unihan": {
+    "kMandarin": "shān",
+    "kHanyuPinyin": "10759.110:shān",
+    "kXHC1983": "0995.070:shān",
+    "kCantonese": "saan1",
+    "kSMSZD2003Readings": "shān粵saan1",
+    "kDefinition": "mountain, hill, peak"
+   }
+  },
+  "峰": {
+   "pinyin": "fēng",
+   "jyutping": "fung1",
+   "meaning": "peak, summit",
+   "unihan": {
+    "kMandarin": "fēng",
+    "kXHC1983": "0326.040:fēng",
+    "kCantonese": "fung1",
+    "kDefinition": "peak, summit; hump of camel"
+   }
+  },
+  "嶺": {
+   "pinyin": "lǐng",
+   "jyutping": "ling5",
+   "meaning": "mountain ridge",
+   "unihan": {
+    "kMandarin": "lǐng",
+    "kHanyuPinyin": "10802.260:lǐng",
+    "kXHC1983": "0723.011:lǐng",
+    "kCantonese": "ling5",
+    "kSMSZD2003Readings": "lǐng粵ling5",
+    "kDefinition": "mountain ridge, mountain peak"
+   }
+  },
+  "岩": {
+   "pinyin": "yán",
+   "jyutping": "ngaam4",
+   "meaning": "rock, crag",
+   "unihan": {
+    "kMandarin": "yán",
+    "kXHC1983": "1326.040:yán",
+    "kCantonese": "ngaam4",
+    "kDefinition": "cliff; rocks; mountain"
+   }
+  },
+  "石": {
+   "pinyin": "shí",
+   "jyutping": "sek6",
+   "meaning": "stone",
+   "unihan": {
+    "kMandarin": "shí",
+    "kHanyuPinyin": "42416.010:shí,dàn,shí",
+    "kXHC1983": "0212.090:dàn 1038.030:shí",
+    "kCantonese": "sek6",
+    "kSMSZD2003Readings": "shí粵sek6 dàn,shí粵sek6",
+    "kDefinition": "stone, rock, mineral; Kangxi radical 112"
+   }
+  },
+  "崖": {
+   "pinyin": "yá",
+   "jyutping": "ngaai4",
+   "meaning": "cliff",
+   "unihan": {
+    "kMandarin": "yá",
+    "kHanyuPinyin": "10778.080:yá",
+    "kXHC1983": "1319.040:yá",
+    "kCantonese": "ngaai4",
+    "kSMSZD2003Readings": "yá粵ngaai4",
+    "kDefinition": "cliff, precipice; precipitous"
+   }
+  },
+  "水": {
+   "pinyin": "shuǐ",
+   "jyutping": "seoi2",
+   "meaning": "water",
+   "unihan": {
+    "kMandarin": "shuǐ",
+    "kHanyuPinyin": "31545.010:shuǐ",
+    "kXHC1983": "1075.010:shuǐ",
+    "kCantonese": "seoi2",
+    "kSMSZD2003Readings": "shuǐ粵seoi2",
+    "kDefinition": "water, liquid, lotion, juice"
+   }
+  },
+  "波": {
+   "pinyin": "bō",
+   "jyutping": "bo1",
+   "meaning": "waves",
+   "unihan": {
+    "kMandarin": "bō",
+    "kHanyuPinyin": "31597.070:bō,bēi,bì",
+    "kXHC1983": "0081.030:bō",
+    "kCantonese": "bo1",
+    "kSMSZD2003Readings": "bō粵bo1",
+    "kDefinition": "waves, breakers; undulations"
+   }
+  },
+  "流": {
+   "pinyin": "liú",
+   "jyutping": "lau4",
+   "meaning": "to flow, current",
+   "unihan": {
+    "kMandarin": "liú",
+    "kHanyuPinyin": "31631.120:liú",
+    "kXHC1983": "0724.060:liú",
+    "kCantonese": "lau4",
+    "kSMSZD2003Readings": "liú粵lau4",
+    "kDefinition": "flow, circulate, drift; class"
+   }
+  },
+  "江": {
+   "pinyin": "jiāng",
+   "jyutping": "gong1",
+   "meaning": "river",
+   "unihan": {
+    "kMandarin": "jiāng",
+    "kHanyuPinyin": "31551.030:jiāng",
+    "kXHC1983": "0559.040:jiāng",
+    "kCantonese": "gong1",
+    "kSMSZD2003Readings": "jiāng粵gong1",
+    "kDefinition": "large river; the Yangzi; surname"
+   }
+  },
+  "瀑": {
+   "pinyin": "pù",
+   "jyutping": "buk6",
+   "meaning": "waterfall",
+   "unihan": {
+    "kMandarin": "pù",
+    "kHanyuPinyin": "31778.010:bào,bó,pù",
+    "kXHC1983": "0042.010:bào 0891.030:pù",
+    "kCantonese": "buk6",
+    "kSMSZD2003Readings": "pù粵buk6 bào粵bou6",
+    "kDefinition": "waterfall, cascade; heavy rain"
+   }
+  },
+  "泉": {
+   "pinyin": "quán",
+   "jyutping": "cyun4",
+   "meaning": "spring, source of a stream",
+   "unihan": {
+    "kMandarin": "quán",
+    "kHanyuPinyin": "31576.100:quán",
+    "kXHC1983": "0949.090:quán",
+    "kCantonese": "cyun4",
+    "kSMSZD2003Readings": "quán粵cyun4",
+    "kDefinition": "spring, fountain; wealth, money"
+   }
+  },
+  "霧": {
+   "pinyin": "wù",
+   "jyutping": "mou6",
+   "meaning": "fog, mist",
+   "unihan": {
+    "kMandarin": "wù",
+    "kHanyuPinyin": "64074.150:wù,méng",
+    "kXHC1983": "1224.081:wù",
+    "kCantonese": "mou6",
+    "kSMSZD2003Readings": "wù粵mou6",
+    "kDefinition": "fog, mist, vapor, fine spray"
+   }
+  },
+  "煙": {
+   "pinyin": "yān",
+   "jyutping": "jin1",
+   "meaning": "smoke, haze",
+   "unihan": {
+    "kMandarin": "yān",
+    "kHanyuPinyin": "32215.090:yān",
+    "kXHC1983": "1322.161:yān",
+    "kCantonese": "jin1",
+    "kSMSZD2003Readings": "yān粵jin1",
+    "kDefinition": "smoke, soot; opium; tobacco, cigarettes"
+   }
+  },
+  "雲": {
+   "pinyin": "yún",
+   "jyutping": "wan4",
+   "meaning": "cloud",
+   "unihan": {
+    "kMandarin": "yún",
+    "kHanyuPinyin": "64058.090:yún",
+    "kXHC1983": "1431.041:yún",
+    "kCantonese": "wan4",
+    "kSMSZD2003Readings": "yún粵wan4",
+    "kDefinition": "clouds; Yunnan province"
+   }
+  },
+  "氣": {
+   "pinyin": "qì",
+   "jyutping": "hei3",
+   "meaning": "air, vapour",
+   "unihan": {
+    "kMandarin": "qì",
+    "kHanyuPinyin": "32011.140:xì,qì",
+    "kXHC1983": "0903.021:qì",
+    "kCantonese": "hei3",
+    "kSMSZD2003Readings": "qì粵hei3",
+    "kDefinition": "air, gas, steam, vapor; spirit"
+   }
+  },
+  "松": {
+   "pinyin": "sōng",
+   "jyutping": "cung4",
+   "meaning": "pine tree",
+   "unihan": {
+    "kMandarin": "sōng",
+    "kHanyuPinyin": "21173.050:sōng",
+    "kXHC1983": "1091.060:sōng",
+    "kCantonese": "cung4",
+    "kSMSZD2003Readings": "sōng粵cung4",
+    "kDefinition": "pine tree; fir tree"
+   }
+  },
+  "木": {
+   "pinyin": "mù",
+   "jyutping": "muk6",
+   "meaning": "tree, wood",
+   "unihan": {
+    "kMandarin": "mù",
+    "kHanyuPinyin": "21149.060:mù",
+    "kXHC1983": "0807.010:mù",
+    "kCantonese": "muk6",
+    "kSMSZD2003Readings": "mù粵muk6",
+    "kDefinition": "tree; wood, lumber; wooden"
+   }
+  },
+  "林": {
+   "pinyin": "lín",
+   "jyutping": "lam4",
+   "meaning": "grove, forest",
+   "unihan": {
+    "kMandarin": "lín",
+    "kHanyuPinyin": "21164.070:lín",
+    "kXHC1983": "0716.020:lín",
+    "kCantonese": "lam4",
+    "kSMSZD2003Readings": "lín粵lam4",
+    "kDefinition": "forest, grove; surname"
+   }
+  },
+  "葉": {
+   "pinyin": "yè",
+   "jyutping": "jip6",
+   "meaning": "leaf",
+   "unihan": {
+    "kMandarin": "yè",
+    "kHanyuPinyin": "53243.150:yè,shè",
+    "kXHC1983": "1348.062,1349.021:yè",
+    "kCantonese": "jip6",
+    "kSMSZD2003Readings": "yè粵jip6",
+    "kDefinition": "leaf, petal; page of book; period"
+   }
+  },
+  "苔": {
+   "pinyin": "tái",
+   "jyutping": "toi4",
+   "meaning": "moss",
+   "unihan": {
+    "kMandarin": "tái",
+    "kHanyuPinyin": "53198.070:tái,tāi",
+    "kXHC1983": "1108.020:tāi 1109.020:tái",
+    "kCantonese": "toi4",
+    "kSMSZD2003Readings": "tái粵toi4 tāi粵toi1",
+    "kDefinition": "moss, lichen"
+   }
+  },
+  "亭": {
+   "pinyin": "tíng",
+   "jyutping": "ting4",
+   "meaning": "pavilion",
+   "unihan": {
+    "kMandarin": "tíng",
+    "kHanyuPinyin": "10286.020:tíng",
+    "kXHC1983": "1146.040:tíng",
+    "kCantonese": "ting4",
+    "kSMSZD2003Readings": "tíng粵ting4",
+    "kDefinition": "pavilion; erect"
+   }
+  },
+  "屋": {
+   "pinyin": "wū",
+   "jyutping": "uk1",
+   "meaning": "house, shelter",
+   "unihan": {
+    "kMandarin": "wū",
+    "kHanyuPinyin": "20972.010:wū",
+    "kXHC1983": "1212.040:wū",
+    "kCantonese": "uk1",
+    "kSMSZD2003Readings": "wū粵uk1",
+    "kDefinition": "house; room; building, shelter"
+   }
+  },
+  "舟": {
+   "pinyin": "zhōu",
+   "jyutping": "zau1",
+   "meaning": "boat",
+   "unihan": {
+    "kMandarin": "zhōu",
+    "kHanyuPinyin": "53055.010:zhōu",
+    "kXHC1983": "1504.060:zhōu",
+    "kCantonese": "zau1",
+    "kSMSZD2003Readings": "zhōu粵zau1",
+    "kDefinition": "boat, ship; Kangxi radical 137"
+   }
+  },
+  "人": {
+   "pinyin": "rén",
+   "jyutping": "jan4",
+   "meaning": "person",
+   "unihan": {
+    "kMandarin": "rén",
+    "kHanyuPinyin": "10101.100:rén",
+    "kXHC1983": "0959.010:rén",
+    "kCantonese": "jan4",
+    "kSMSZD2003Readings": "rén粵jan4",
+    "kDefinition": "man; people; mankind; someone else"
+   }
+  },
+  "漁": {
+   "pinyin": "yú",
+   "jyutping": "jyu4",
+   "meaning": "to fish, fisherman",
+   "unihan": {
+    "kMandarin": "yú",
+    "kHanyuPinyin": "31726.100:yú",
+    "kCantonese": "jyu4",
+    "kSMSZD2003Readings": "yú粵jyu4",
+    "kDefinition": "to fish; seize; pursue; surname"
+   }
+  },
+  "月": {
+   "pinyin": "yuè",
+   "jyutping": "jyut6",
+   "meaning": "moon",
+   "unihan": {
+    "kMandarin": "yuè",
+    "kHanyuPinyin": "32041.010:yuè,rù",
+    "kXHC1983": "1429.020:yuè",
+    "kCantonese": "jyut6",
+    "kSMSZD2003Readings": "yuè粵jyut6 ròu粵juk6",
+    "kDefinition": "moon; month; Kangxi radical 74"
+   }
+  },
+  "鳥": {
+   "pinyin": "niǎo",
+   "jyutping": "niu5",
+   "meaning": "bird",
+   "unihan": {
+    "kMandarin": "niǎo",
+    "kHanyuPinyin": "74613.010:niǎo,diǎo,dǎo,què",
+    "kXHC1983": "0248.101:diǎo 0833.041:niǎo",
+    "kCantonese": "niu5",
+    "kSMSZD2003Readings": "niǎo粵niu5 diǎo粵diu2",
+    "kDefinition": "bird; Kangxi radical 196"
+   }
+  },
+  "賴": {
+   "pinyin": "lài",
+   "jyutping": "laai6",
+   "meaning": "the surname Lai",
+   "unihan": {
+    "kMandarin": "lài",
+    "kHanyuPinyin": "63651.110:lài",
+    "kCantonese": "laai6",
+    "kSMSZD2003Readings": "lài粵laai6",
+    "kDefinition": "rely, depend on; accuse falsely"
+   }
+  },
+  "行": {
+   "pinyin": "xíng",
+   "jyutping": "hang4",
+   "meaning": "to walk",
+   "unihan": {
+    "kMandarin": "xíng",
+    "kHanyuPinyin": "20811.060:háng,xìng,xíng,hàng,héng",
+    "kXHC1983": "0442.080:háng 0443.050:hàng 0460.010:héng 1290.030:xíng",
+    "kCantonese": "hang4",
+    "kSMSZD2003Readings": "xíng粵hang4 xíng,xìng粵hang6 háng粵hong4 háng粵hang4",
+    "kDefinition": "go; walk; move, travel; circulate; Kangxi radical 144"
+   }
+  },
+  "到": {
+   "pinyin": "dào",
+   "jyutping": "dou3",
+   "meaning": "to arrive at",
+   "unihan": {
+    "kMandarin": "dào",
+    "kHanyuPinyin": "10334.030:dào",
+    "kXHC1983": "0221.040:dào",
+    "kCantonese": "dou3",
+    "kSMSZD2003Readings": "dào粵dou3",
+    "kDefinition": "go to, arrive, been to"
+   }
+  },
+  "窮": {
+   "pinyin": "qióng",
+   "jyutping": "kung4",
+   "meaning": "to come to an end",
+   "unihan": {
+    "kMandarin": "qióng",
+    "kHanyuPinyin": "42737.120:qióng",
+    "kXHC1983": "0937.131:qióng",
+    "kCantonese": "kung4",
+    "kSMSZD2003Readings": "qióng粵kung4",
+    "kDefinition": "poor, destitute, impoverished"
+   }
+  },
+  "處": {
+   "pinyin": "chù",
+   "jyutping": "cyu3",
+   "meaning": "place",
+   "unihan": {
+    "kMandarin": "chù",
+    "kHanyuPinyin": "42822.120:chǔ,chù,jù",
+    "kXHC1983": "0160.101:chǔ 0161.111:chù",
+    "kCantonese": "cyu3",
+    "kSMSZD2003Readings": "chù粵cyu3 chǔ粵cyu5",
+    "kDefinition": "place, locale; department"
+   }
+  },
+  "坐": {
+   "pinyin": "zuò",
+   "jyutping": "zo6",
+   "meaning": "to sit",
+   "unihan": {
+    "kMandarin": "zuò",
+    "kHanyuPinyin": "10423.120:zuò",
+    "kXHC1983": "1551.040,1552.011:zuò",
+    "kCantonese": "zo6",
+    "kSMSZD2003Readings": "zuò粵zo6",
+    "kDefinition": "sit; seat; ride, travel by"
+   }
+  },
+  "看": {
+   "pinyin": "kàn",
+   "jyutping": "hon3",
+   "meaning": "to watch",
+   "unihan": {
+    "kMandarin": "kàn",
+    "kHanyuPinyin": "42474.030:kàn,kān",
+    "kXHC1983": "0632.020:kān 0633.060:kàn",
+    "kCantonese": "hon1",
+    "kSMSZD2003Readings": "kàn粵hon3 kàn粵hon1 kān粵hon1",
+    "kDefinition": "look, see; examine, scrutinize"
+   }
+  },
+  "起": {
+   "pinyin": "qǐ",
+   "jyutping": "hei2",
+   "meaning": "to rise",
+   "unihan": {
+    "kMandarin": "qǐ",
+    "kHanyuPinyin": "53476.020:qǐ",
+    "kXHC1983": "0899.070:qǐ",
+    "kCantonese": "hei2",
+    "kSMSZD2003Readings": "qǐ粵hei2",
+    "kDefinition": "rise, stand up; go up; begin"
+   }
+  },
+  "時": {
+   "pinyin": "shí",
+   "jyutping": "si4",
+   "meaning": "time, moment",
+   "unihan": {
+    "kMandarin": "shí",
+    "kHanyuPinyin": "21505.050:shí",
+    "kXHC1983": "1041.061:shí",
+    "kCantonese": "si4",
+    "kSMSZD2003Readings": "shí粵si4",
+    "kDefinition": "time, season; era, age, period"
+   }
+  }
+ }
+}
