@@ -1,5 +1,7 @@
 export const W = 1;
 export const H = 16 / 9;
+/** Samples in Landmarks.fallPath; the vertex shader declares a uniform array of this length. */
+export const FALL_SAMPLES = 32;
 
 export type ElementId =
   | 'mountain' | 'cliff' | 'river' | 'waterfall' | 'mist' | 'cloud' | 'pine'
@@ -41,6 +43,8 @@ export interface Glyph {
 export interface Landmarks {
   hero: { x: number; y: number; size: number };
   waterfall: { x0: number; y0: number; x1: number; y1: number };
+  /** The fall's centre line, sampled evenly from y0 to y1, so streaming glyphs can follow it. */
+  fallPath: { y0: number; y1: number; xs: number[] };
   cascade: { x: number; y0: number; y1: number };
   boat: { x: number; y: number };
   seal: { x: number; y: number; size: number; rot: number };

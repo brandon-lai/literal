@@ -2,7 +2,7 @@ import dictionary from '../data/dictionary.json';
 import { Noise, clamp, lerp, smoothstep } from './noise';
 import { Placer, throwDarts, walk, type Pt } from './placer';
 import { Rng } from './rng';
-import { Anim, H, Paint, type ElementId, type Glyph, type Landmarks, type Scene } from './types';
+import { Anim, FALL_SAMPLES, H, Paint, type ElementId, type Glyph, type Landmarks, type Scene } from './types';
 
 export const SHIMMER: readonly string[] = dictionary.shimmer;
 
@@ -430,6 +430,11 @@ function layout(ctx: Ctx, rng: Rng): Layout {
     landmarks: {
       hero,
       waterfall: { x0: fallX(fallTop), y0: fallTop, x1: fallX(fallBottom), y1: fallBottom },
+      fallPath: {
+        y0: fallTop,
+        y1: fallBottom,
+        xs: Array.from({ length: FALL_SAMPLES }, (_, i) => fallX(fallTop + ((fallBottom - fallTop) * i) / (FALL_SAMPLES - 1))),
+      },
       cascade: { x: cascadeX, y0: cascadeTop, y1: cascadeBottom },
       boat,
       seal,
@@ -710,7 +715,7 @@ function placeRiver(ctx: Ctx, L: Layout, rng: Rng): void {
       add(ctx, {
         x: p.x, y: p.y, size, rot: rot + rng.range(-0.06, 0.06), char, element: 'river', part: 'river',
         tone: clamp(0.2 + 0.18 * edge + 0.08 * p.s + rng.range(-0.04, 0.04)), depth: 0.7,
-        anim: shimmer ? Anim.Shimmer : Anim.Static, p: [phase, rng.range(0.28, 0.45), 0, 0],
+        anim: shimmer ? Anim.Shimmer : Anim.Static, p: [phase, rng.range(0.6, 0.95), 0, 0],
       }, rng, 0);
     }
   });
@@ -721,7 +726,7 @@ function placeRiver(ctx: Ctx, L: Layout, rng: Rng): void {
     const y = b.y + rng.range(0.002, 0.01);
     const size = 0.0085;
     if (ctx.solid.tryAdd(x, y, size * 0.4)) {
-      add(ctx, { x, y, size, char: '波', element: 'river', part: 'river', tone: 0.3, depth: 0.71, anim: Anim.Shimmer, p: [rng.next(), 0.35, 0, 0] }, rng, 3);
+      add(ctx, { x, y, size, char: '波', element: 'river', part: 'river', tone: 0.3, depth: 0.71, anim: Anim.Shimmer, p: [rng.next(), 0.8, 0, 0] }, rng, 3);
     }
   }
 }
@@ -772,7 +777,8 @@ function placeFalls(ctx: Ctx, L: Layout, rng: Rng): void {
     },
   });
   // Streaming water: paper-white 瀑 and 泉 lifting the ink, moving down a fixed channel.
-  const stream = (x0: number, y0: number, y1: number, cols: number, size: number, xAt: (y: number) => number, depth: number) => {
+  // p = [speed, top, bottom, path]: path 1 follows landmarks.fallPath, path 0 falls straight down.
+  const stream = (path: 0 | 1, y0: number, y1: number, cols: number, size: number, xAt: (y: number) => number, depth: number) => {
     const len = y1 - y0;
     const speed = 0.045;
     for (let c = 0; c < cols; c++) {
@@ -784,13 +790,13 @@ function placeFalls(ctx: Ctx, L: Layout, rng: Rng): void {
         const char = rng.weighted([['瀑', 0.72], ['泉', 0.28]] as const);
         add(ctx, {
           x: xAt(y) + off, y, size: size * rng.range(0.94, 1.04), char, element: 'waterfall', part: 'waterfall',
-          tone: 0.92, depth, anim: Anim.Stream, p: [speed * (cols > 1 ? 0.9 + 0.1 * c : 1), y0, y1, x0], paint: Paint.Paper,
+          tone: 0.92, depth, anim: Anim.Stream, p: [speed * (cols > 1 ? 0.9 + 0.1 * c : 1), y0, y1, path], paint: Paint.Paper,
         }, rng, 0);
       }
     }
   };
-  stream(L.fallX(L.fallTop), L.fallTop + 0.004, L.fallBottom - 0.02, 1, 0.0088, L.fallX, 0.46);
-  stream(L.cascadeX, L.cascadeTop + 0.012, L.cascadeBottom - 0.005, 2, 0.0094, () => L.cascadeX, 0.63);
+  stream(1, L.fallTop + 0.004, L.fallBottom - 0.02, 1, 0.0088, L.fallX, 0.46);
+  stream(0, L.cascadeTop + 0.012, L.cascadeBottom - 0.005, 2, 0.0094, () => L.cascadeX, 0.63);
   // Spring water pooling at the foot of the cascade, in faint ink.
   for (let k = 0; k < 5; k++) {
     const x = L.cascadeX + rng.range(-0.025, 0.025);
