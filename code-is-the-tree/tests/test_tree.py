@@ -117,6 +117,8 @@ class Runtime(unittest.TestCase):
             "small": Term(TREE, cols=60, rows=20),
             "sigterm": Term(TREE, env=truecolor),
         }
+        if QUINE.exists():
+            cls.runs["quine"] = Term(QUINE, "--record", env=truecolor)
         time.sleep(3.7)
         cls.result = {k: t.stop(signal.SIGTERM if k == "sigterm" else signal.SIGINT) for k, t in cls.runs.items()}
 
@@ -140,10 +142,17 @@ class Runtime(unittest.TestCase):
                 self.assertEqual(frames(self.result[name][1])[:40], base[:40])
 
     def test_lit_frame_is_the_source_with_lights_and_snow_outside(self):
-        lines, spans = tree_spans(TREE)
+        self.check_lit_frame(TREE, "record")
+
+    @unittest.skipUnless(QUINE.exists(), "no quine")
+    def test_quine_lit_frame_is_its_source(self):
+        self.check_lit_frame(QUINE, "quine")
+
+    def check_lit_frame(self, path, run):
+        lines, spans = tree_spans(path)
         W, H = max(map(len, lines)), len(lines)
         left, top = (COLS - W) // 2, (ROWS - H) // 2
-        frame = frames(self.result["record"][1])[40]
+        frame = frames(self.result[run][1])[40]
         lights = snow = 0
         for r, (s, e) in enumerate(spans):
             row = frame[r + top]
@@ -152,7 +161,7 @@ class Runtime(unittest.TestCase):
                 self.assertEqual(ch, lines[r][c] if s <= c < e else " ", (r, c))  # the exact source, no snow on or beside it
                 lights += 0 < r < H - 3 and ch in "o@*0123456789" and colour in LIGHTS
             snow += sum(ch != " " for ch, _ in row[:s + left - 1])
-        self.assertEqual(frame[top][left], ("(", "204;204;255"))  # the moon
+        self.assertEqual(frame[top][left], (lines[0][0], "204;204;255"))  # the moon
         self.assertEqual(frame[top][left + spans[0][0]], ("*", "255;204;0"))  # the star, gold
         self.assertGreater(lights, 50)
         self.assertGreater(snow, 5)
@@ -187,9 +196,14 @@ class Quine(unittest.TestCase):
         src = QUINE.read_text()
         self.assertNotIn("open(", src)
         self.assertNotIn("__file__", src)
-        p = subprocess.run([sys.executable, QUINE, "--source"], capture_output=True, text=True)
+        p = subprocess.run([sys.executable, QUINE], capture_output=True, text=True)  # piped, so not a terminal
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertEqual(p.stdout, src)
+
+    def test_matches_its_mask(self):
+        p = subprocess.run([sys.executable, CHECK, QUINE, "--mask", HERE / "tools" / "quine.mask"], capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertIn("0 deviations: PASS", p.stdout)
 
 
 if __name__ == "__main__":

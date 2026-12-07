@@ -15,6 +15,13 @@ comma or semicolon, beside a keyword, after a lambda or dict colon, and on both
 sides of ":=" (never inside arithmetic, where a space would misread
 precedence). Slack is spread evenly down the tree, so no row is visibly looser
 than its neighbours. The trunk is a comment.
+
+    python3 tools/sculpt.py tools/quine_line.py tree_quine.py tools/quine.mask
+
+A program of the form [*s]=r"""...""",;exec(...) is packed as a quine: the "["
+is the moon, the "*" the star, rows 1 and 2 are "s]\" and '=r"""' (the
+backslash carries the assignment over the row break), and the raw string fills
+the rest of the body.
 """
 import io, keyword, sys, tokenize
 from functools import lru_cache
@@ -27,6 +34,7 @@ WORD = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")
 BINARY = {"+", "-", "*", "/", "//", "%", "**", "<", ">", "<=", ">=", "==", "!=", "|", "&", "^", "<<", ">>", "@"}
 VALUES = {"None", "True", "False"}
 NO, SINGLE, PAIR_L, PAIR_R, REQUIRED = range(5)
+QUINE_HEAD, QUINE_TAIL = '[*s]=r"""', '""",;exec('
 sys.setrecursionlimit(20000)
 
 
@@ -133,7 +141,7 @@ def pack(toks, widths, cap=6):
     def fill(row, i, off):
         if row == len(widths):
             return () if i == n else None
-        if left[i] - len(toks[i][0]) > room[row]:
+        if i == n or left[i] - len(toks[i][0]) > room[row]:
             return None
         for extra, pieces, j, o in candidates(row, i, off):
             rest = fill(row + 1, j, o)
@@ -167,17 +175,29 @@ def render(pieces, extra):
 
 def sculpt(code, mask=shape.MASK):
     rows, spec, moon = shape.read(mask)
-    assert moon and code.startswith("(*"), "the program starts with the moon '(' and the star '*'"
+    tail = code[code.rfind('"""'):]
+    quine = code.startswith(QUINE_HEAD) and tail.startswith(QUINE_TAIL)
+    assert moon and (quine or code.startswith("(*")), "the program starts with the moon and the star: '(*', or '[*s]' for a quine"
     (role0, s0, e0) = spec[0]
     assert role0 == "star" and e0 - s0 == 1, "this packer expects a one-cell star on row 0"
     body = [(s, e) for role, s, e in spec if role == "body"]
-    toks = tokens(code[2:], depth=1)  # the moon's bracket is open
-    layout = pack(toks, [e - s for s, e in body])
+    widths = [e - s for s, e in body]
+    if quine:
+        # Row 1 is "s]" and a backslash, so row 2 can open the raw string; the
+        # last row closes it and runs it.
+        assert widths[:2] == [3, 5]
+        toks = tokens(code[len(QUINE_HEAD):-len(tail)])
+        layout = pack(toks, widths[2:-1] + [widths[-1] - len(tail)])
+    else:
+        toks = tokens(code[2:], depth=1)  # the moon's bracket is open
+        layout = pack(toks, widths)
     if layout is None:
-        return None, sum(e - s for s, e in body)
-    out = ["(" + " " * (s0 - 1) + "*"]
-    for (s, e), (pieces, extra) in zip(body, layout):
-        line = render(pieces, extra)
+        return None, sum(widths)
+    lines = [render(pieces, extra) for pieces, extra in layout]
+    if quine:
+        lines = ["s]\\", '=r"""', *lines[:-1], lines[-1] + tail]
+    out = [code[0] + " " * (s0 - 1) + "*"]
+    for (s, e), line in zip(body, lines):
         assert len(line) == e - s, (line, e - s)
         out.append(" " * s + line)
     for role, s, e in spec[len(out):]:
@@ -189,9 +209,10 @@ def sculpt(code, mask=shape.MASK):
 def main():
     src, dst = sys.argv[1], sys.argv[2]
     code = Path(src).read_text().strip()
-    out, capacity = sculpt(code)
+    out, capacity = sculpt(code, *sys.argv[3:4])
     if out is None:
-        sys.exit(f"no exact packing: the body holds {capacity} chars and the code is {len(code) - 2}")
+        size = len(code) - (0 if code.startswith(QUINE_HEAD) else 2)
+        sys.exit(f"no exact packing: the body holds {capacity} chars and the code is {size}")
     Path(dst).write_text("\n".join(out) + "\n")
     print(f"wrote {dst}: {len(out)} rows from {len(code)} chars of code")
 

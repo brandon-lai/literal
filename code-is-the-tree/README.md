@@ -61,18 +61,34 @@ python3 tools/check_shape.py                         # 0 deviations: PASS
 python3 -m unittest discover -s tests                # about 5 s
 ```
 
-The tests run `tree.py`, `tree_readable.py` and a renamed copy in pseudo-terminals and read the frames back. They check that:
+The tests run `tree.py`, `tree_readable.py`, `tree_quine.py` and a renamed copy in pseudo-terminals and read the frames back. They check that:
 
 - frames are identical across runs and between the two versions;
 - the tree is exactly the source, with the lights on and the snow outside it;
 - the intro is unlit;
 - all three colour modes work;
 - the too-small message appears;
-- Ctrl+C and SIGTERM exit cleanly.
+- Ctrl+C and SIGTERM exit cleanly;
+- the quine prints its own source when piped, and draws itself like the tree.
 
 ### Why 43 rows, not 28
 
 The PRD aimed for about 28 rows: a short star, about 22 body rows and a 3-row trunk. But the runtime it asks for takes about 1,560 characters of code: lights, garland, snow, record mode, three colour modes, the size check and a clean exit. A 22-row body holds about 530 characters. So the body is 39 rows, 3 to 79 characters wide, which holds 1,599. The whole file still fits on one editor screen; see [Filming the Reel](#filming-the-reel).
+
+### The quine
+
+[`tree_quine.py`](tree_quine.py) is a tree that never reads its own file. It is 45 rows (a 41-row body), so it needs a terminal of at least 84×45. In a terminal it draws itself just like `tree.py`, with the same flags. Pipe it anywhere else and it prints its own source instead:
+
+```sh
+python3 tree_quine.py | diff - tree_quine.py   # no output: they're identical
+```
+
+The moon is `[`, the star is the `*` of `[*s]=`, and a backslash at the end of row 1 carries that assignment over the row break. The rest of the body is one raw string, `s`, closed on the last row by `""",;exec(s[0][39:])`; the slice skips the newline and 38 spaces before the first line of code. That code rebuilds the file from `s`, adding back the star, rows 1 and 2, the quotes and the trunk, then runs the same tree as `tree.py`. It is shaped by the same tools:
+
+```sh
+python3 tools/sculpt.py tools/quine_line.py tree_quine.py tools/quine.mask
+python3 tools/check_shape.py tree_quine.py --mask tools/quine.mask
+```
 
 ## Tested
 
@@ -83,6 +99,8 @@ The PRD aimed for about 28 rows: a short star, about 22 body rows and a 3-row tr
 | Windows Terminal | | Not tested |
 
 On Windows, the code turns on ANSI escapes with `os.system("")`. It only handles signals that Windows has (SIGINT and SIGTERM), and the file is plain ASCII, so it should run. If `COLORTERM` isn't set, it uses 256 colours.
+
+The quine came after the Docker run, so it has been tested on macOS only.
 
 Frames from a `--record` run in a 100×46 terminal: the intro at [1 s](docs/frame-1s-intro.png), then [4 s](docs/frame-4s.png), [6 s](docs/frame-6s.png) and [9 s](docs/frame-9s.png).
 

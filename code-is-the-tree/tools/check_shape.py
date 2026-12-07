@@ -7,7 +7,8 @@ For every row it prints the target span from the mask next to the actual span
 of the file, and counts a deviation wherever they differ. It also checks that
 
   - every row is centred on the star's column;
-  - row 0 starts with the moon, the "(" that opens the program;
+  - row 0 starts with the moon, the "(" that opens the program (the quine's
+    moon is the "[" of its first statement);
   - there are no comments in the body rows (only the star and trunk may have them);
   - no row has trailing whitespace or tabs;
   - the file parses with ast.parse and compiles with every warning an error.
@@ -94,8 +95,8 @@ def check(path, mask):
         actual = "-" if s is None else f"{s:>4}-{e:<4}({e - s:>2})"
         print(f"{r:>3}  {role:<5}  {ts:>4}-{te:<4}({te - ts:>2})  {actual:>13}  {'' if s is None else e - s:>5}  {'; '.join(status) or 'ok'}")
 
-    if moon and not (rows and rows[0].startswith("(")):
-        problems.append("row 0: the moon '(' is missing from column 0")
+    if moon and not (rows and rows[0][:1] in ("(", "[")):
+        problems.append("row 0: the moon, '(' or '[', is missing from column 0")
 
     in_body = [r for r in comment_rows(src, rows) if r < len(spec) and spec[r][0] == "body"]
     for r in in_body:
