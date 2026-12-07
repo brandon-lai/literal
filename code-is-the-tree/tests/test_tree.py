@@ -147,11 +147,11 @@ class Runtime(unittest.TestCase):
         lights = snow = 0
         for r, (s, e) in enumerate(spans):
             row = frame[r + top]
-            for c in range(s, e):
+            for c in range(s - 1, e + 1):  # the row and one clear cell either side
                 ch, colour = row[c + left]
-                self.assertEqual(ch, lines[r][c], (r, c))  # the exact source, and no snow on the tree
+                self.assertEqual(ch, lines[r][c] if s <= c < e else " ", (r, c))  # the exact source, no snow on or beside it
                 lights += 0 < r < H - 3 and ch in "o@*0123456789" and colour in LIGHTS
-            snow += sum(ch != " " for ch, _ in row[:s + left])
+            snow += sum(ch != " " for ch, _ in row[:s + left - 1])
         self.assertEqual(frame[top][left], ("(", "204;204;255"))  # the moon
         self.assertEqual(frame[top][left + spans[0][0]], ("*", "255;204;0"))  # the star, gold
         self.assertGreater(lights, 50)
@@ -178,7 +178,7 @@ class Runtime(unittest.TestCase):
 
     def test_too_small_says_so(self):
         out = self.result["small"][1].decode()
-        self.assertIn("The tree needs a 80x43 terminal; this one is 60x20.", out)
+        self.assertIn("The tree needs 80x43; this terminal is 60x20.", out)
 
 
 @unittest.skipUnless(QUINE.exists(), "no quine")

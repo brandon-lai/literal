@@ -27,19 +27,22 @@ def ink(rgb):
 RED, GOLD, BLUE, WHITE, SNOW, BROWN = 0, 1, 2, 3, 7, 8
 INK = [ink(p) for p in "500 540 025 555 020 030 131 445 321".split()]
 
-# Every character of the tree, inner spaces included, so snow passes behind it.
-# Ornament characters in the body become bulbs: (colour, blink period, phase).
+# Every cell of the tree, inner spaces included, plus one clear cell either side
+# of each row, so snow passes behind the tree and never touches it. Ornament
+# characters in the body become bulbs: (colour, blink period, phase).
 tree = []
 for r, line in enumerate(lines):
-    for c, ch in enumerate(line):
-        if line[r < 1:c + 1].strip() and line[c:].strip() or r == c == 0:
-            bulb = (random.randrange(4), random.randint(5, 17), random.randrange(17)) if 0 < r < H - 3 and ch in "o@*0123456789" else ()
-            tree.append((r, c, ch, bulb))
+    code = [c for c, ch in enumerate(line) if ch != " " and (r, c) != (0, 0)]
+    for c in range(code[0] - 1, code[-1] + 2) if code else []:
+        ch = line[c] if 0 <= c < len(line) else " "
+        bulb = (random.randrange(4), random.randint(5, 17), random.randrange(17)) if 0 < r < H - 3 and ch in "o@*0123456789" else ()
+        tree.append((r, c, ch, bulb))
+tree.append((0, 0, lines[0][:1], ()))     # the moon: the "(" at column 0
 snow = [(random.random(), random.randrange(99), random.randint(2, 4), random.choice(".*\xb7")) for _ in range(4 * H)]
 
 def colour(r, c, f, ch, bulb_colour=0, period=1, phase=0):
     if r < 1:
-        return GOLD if c else SNOW         # the star, and the moon: the "(" at column 0
+        return GOLD if c else SNOW         # the star, and the moon
     if r > H - 4:
         return BROWN                       # the trunk
     if (f + phase) % period > 1:
@@ -51,7 +54,7 @@ def colour(r, c, f, ch, bulb_colour=0, period=1, phase=0):
 
 def frame(f, w, h, left, top, lit):
     if w <= W or h < H:
-        return "\x1b[H\x1b[0mThe tree needs a %dx%d terminal; this one is %dx%d.\x1b[J" % (W + 1, H, w, h)
+        return "\x1b[H\x1b[0mThe tree needs %dx%d; this terminal is %dx%d.\x1b[J" % (W + 1, H, w, h)
     cells = {}
     for x, y, speed, ch in snow if lit else []:
         cells[int(x * (w - 1)), (y + f // speed) % h] = INK[SNOW] + ch
