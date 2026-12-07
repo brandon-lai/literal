@@ -12,8 +12,9 @@ Each body row is filled exactly. The packer breaks rows only inside brackets,
 splits string literals into adjacent pieces ('ab' 'cd' is the same string as
 'abcd'), and pads a row only where a space reads as ordinary code: after a
 comma or semicolon, beside a keyword, after a lambda or dict colon, and on both
-sides of ":=" (never inside arithmetic, where a space would misread precedence). Slack is spread evenly down the tree, so no
-row is visibly looser than its neighbours. The trunk is a comment.
+sides of ":=" (never inside arithmetic, where a space would misread
+precedence). Slack is spread evenly down the tree, so no row is visibly looser
+than its neighbours. The trunk is a comment.
 """
 import io, keyword, sys, tokenize
 from functools import lru_cache
