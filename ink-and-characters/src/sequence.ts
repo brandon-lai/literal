@@ -1,4 +1,4 @@
-import { FULL, ramp, zoomPath, type Cam } from './camera';
+import { FULL, ramp, zoomInto, zoomPath, type Cam } from './camera';
 import { fallX } from './landscape/anim';
 import type { Landmarks } from './landscape/types';
 
@@ -79,9 +79,9 @@ export function buildSequence(lm: Landmarks, short: number): Sequence {
     { x: lm.cascade.x, y: (lm.cascade.y0 + lm.cascade.y1) / 2, w: w(FALLS_SHORT * 0.85) },
     boat,
   ]);
-  const zoomIn = zoomPath(FULL, hero);
+  const zoomIn = zoomInto(FULL, hero);
   const toFalls = zoomPath(hero, lip);
-  const pullBack = zoomPath(boat, FULL);
+  const pullBack = zoomInto(FULL, boat);
   const frac = (t: number, [a, b]: readonly [number, number]) => (t - a) / (b - a);
 
   const cam = (t: number): Cam => {
@@ -91,7 +91,7 @@ export function buildSequence(lm: Landmarks, short: number): Sequence {
     if (t < T.toFalls[1]) return toFalls.at(ramp(frac(t, T.toFalls), 0.3, 0.4));
     if (t < T.downFalls[1]) return down(ramp(frac(t, T.downFalls), 0.22, 0.36));
     if (t < T.pullBack[0]) return boat;
-    if (t < T.pullBack[1]) return pullBack.at(ramp(frac(t, T.pullBack), 0.3, 0.42));
+    if (t < T.pullBack[1]) return pullBack.at(1 - ramp(frac(t, T.pullBack), 0.3, 0.42));
     return FULL;
   };
   return { cam, hero, boat };

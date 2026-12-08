@@ -3,7 +3,8 @@ import dictionary from '../src/data/dictionary.json';
 import atlas from '../src/data/glyphs.json';
 import { charAt, pose } from '../src/landscape/anim';
 import { composeScene } from '../src/landscape/compose';
-import { Anim, Paint, type ElementId, type Scene } from '../src/landscape/types';
+import { Anim, H, Paint, W, type ElementId, type Scene } from '../src/landscape/types';
+import { buildSequence, DURATION } from '../src/sequence';
 
 const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
 const SEED_COUNT = Number(env.INK_SEEDS ?? 24);
@@ -103,6 +104,18 @@ describe.each(SEEDS)('seed %s', (seed) => {
       expect(g.size).toBeLessThan(h.size * 0.8);
       // Nothing may sit on top of the landing glyph.
       expect(Math.hypot(g.x - h.x, g.y - h.y)).toBeGreaterThan(h.size * 0.7);
+    }
+  });
+
+  test('the reel camera never shows anything beyond the painting', () => {
+    const seq = buildSequence(scene(seed).landmarks, 1);
+    for (let t = 0; t <= DURATION; t += 0.02) {
+      const c = seq.cam(t);
+      expect(c.w).toBeLessThanOrEqual(1 + 1e-9);
+      expect(c.x - c.w * W / 2).toBeGreaterThanOrEqual(-1e-9);
+      expect(c.x + c.w * W / 2).toBeLessThanOrEqual(W + 1e-9);
+      expect(c.y - c.w * H / 2).toBeGreaterThanOrEqual(-1e-9);
+      expect(c.y + c.w * H / 2).toBeLessThanOrEqual(H + 1e-9);
     }
   });
 

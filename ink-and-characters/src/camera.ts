@@ -69,6 +69,28 @@ export function zoomPath(a: Cam, b: Cam, rho = 1.3): { length: number; at: (f: n
 }
 
 /**
+ * Zoom from a wide view into a target, interpolating the width in log space while the
+ * target drifts from where it sits on screen to the centre. Each view nests inside
+ * the one before (the drift never outruns the zoom by more than about an eighth), so a
+ * zoom that starts on the whole painting never shows anything beyond its edges. The van
+ * Wijk path pans ahead of the zoom and would. Run it backwards to pull back out.
+ */
+export function zoomInto(a: Cam, b: Cam): { at: (f: number) => Cam } {
+  const k = Math.log(b.w / a.w);
+  const ox = (b.x - a.x) / a.w;
+  const oy = (b.y - a.y) / a.w;
+  return {
+    at: (f) => {
+      if (f <= 0) return { ...a };
+      if (f >= 1) return { ...b };
+      const w = a.w * Math.exp(k * f);
+      const g = 1 - f * f * (3 - 2 * f);
+      return { x: b.x - w * ox * g, y: b.y - w * oy * g, w };
+    },
+  };
+}
+
+/**
  * Travel from rest to rest: speed rises along a half cosine over the first `a` of the
  * time, holds, and falls over the last `b`. Acceleration stays continuous, so there is
  * no jolt where one move ends and the next begins.

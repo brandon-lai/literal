@@ -838,14 +838,16 @@ function paintRocks(ctx: Ctx, ms: readonly Mound[], st: RockStyle, rng: Rng): vo
     last = Math.min(1, w * grain) * f;
     return last;
   };
-  const ws = S * 0.8;
+  // Wash glyphs are kept small enough not to overlap their neighbours, so at deep
+  // zoom each one is still a clean, separate character.
+  const ws = S * 0.56;
   stipple(ctx.solid, rng, {
     x0, x1, y0, y1,
-    size: ws * 0.76,
+    size: S * 0.61,
     floor: 0.1,
     tries: 1.6,
     ink: (x, y) => (wash(x, y) > 0.1 ? 1 : 0),
-    place: (x, y) => put(x, y, ws * rng.range(0.9, 1.05), (hemp ? 0.06 + 0.3 * last : 0.1 + 0.5 * last) * st.ink + rng.range(-0.02, 0.02)),
+    place: (x, y) => put(x, y, ws * rng.range(0.92, 1.05), (hemp ? 0.1 + 0.52 * last : 0.15 + 0.75 * last) * st.ink + rng.range(-0.02, 0.02)),
   });
 }
 
@@ -1182,7 +1184,7 @@ function placeRange(ctx: Ctx, ms: Mound[], far: boolean, rng: Rng): void {
       last = Math.min(1, d);
       return 1;
     },
-    place: (x, y) => put(x, y, S * rng.range(0.9, 1.05), tone0 * (0.15 + 0.6 * last) + rng.range(-0.015, 0.015)),
+    place: (x, y) => put(x, y, S * rng.range(0.66, 0.74), tone0 * (0.25 + 1.0 * last) + rng.range(-0.015, 0.015)),
   });
 }
 
