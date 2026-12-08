@@ -1,0 +1,245 @@
+import { bounds, type Box, type P } from './geom';
+import { clamp, smoothstep } from './noise';
+import { H } from './types';
+import type { ValueNoise } from './vnoise';
+
+/*
+ * The painting's forms and what each one hides. A form is a closed outline at a depth
+ * (0 farthest, 1 nearest). As in a scroll painted back to front, every form is filled
+ * with paper before the nearer ones go over it, so a nearer form hides whatever lies
+ * behind its outline: characters, washes, everything. The owner raster records which
+ * form is frontmost at each point; a character is kept only if nothing nearer covers it.
+ *
+ * Washes are laid in a separate buffer, in four channels a palette colours later:
+ * ink (grey), rock (the body of a mountain), earth (its foot) and cool (distance,
+ * water, foliage). Strokes deposit ink wash where they shade a flank; forms contribute
+ * a fill. Both stop at nearer forms the same way characters do.
+ */
+
+/** Owner raster: one texel per 1/1080 of the painting's width, square. */
+export const OWNER_W = 1080;
+export const OWNER_H = 1920;
+/** Wash texture: half the owner raster, each texel averaging 2x2 owner samples. */
+export const WASH_W = 540;
+export const WASH_H = 960;
+/** Depth texture for characters that move (mist, cloud): a quarter of the owner raster. */
+export const OCC_W = 270;
+export const OCC_H = 480;
+
+export const Ch = { Ink: 0, Rock: 1, Earth: 2, Cool: 3 } as const;
+export type Ch = (typeof Ch)[keyof typeof Ch];
+
+export interface Fill {
+  /** The form's vertical extent for its gradient: 0 at `top`, 1 at `bottom`. */
+  top: number;
+  bottom: number;
+  ink?: number;
+  rock?: number;
+  earth?: number;
+  cool?: number;
+  /** Extra ink wash at a point, for forms whose wash is their whole body (far ranges). */
+  inkAt?: (x: number, y: number) => number;
+  /** Share of the wash that survives the mist at a point, 1 for all of it. */
+  keep?: (x: number, y: number) => number;
+}
+
+export interface Form {
+  id: number;
+  name: string;
+  depth: number;
+  poly: P[];
+  box: Box;
+  fill: Fill | null;
+}
+
+export interface Baked {
+  wash: { w: number; h: number; data: Uint8Array };
+  occ: { w: number; h: number; data: Uint8Array };
+}
+
+const SX = OWNER_W;
+const SY = OWNER_H / H;
+
+export class World {
+  readonly forms: Form[] = [];
+  private depths: number[] = [-1];
+  private owner = new Uint16Array(OWNER_W * OWNER_H);
+  private acc = new Float32Array(WASH_W * WASH_H * 4);
+  private rastered = false;
+
+  add(name: string, depth: number, poly: P[], fill: Fill | null = null): Form {
+    if (this.rastered) throw new Error('forms must all be added before the raster is built');
+    const form: Form = { id: this.forms.length + 1, name, depth, poly, box: bounds(poly), fill };
+    this.forms.push(form);
+    this.depths.push(depth);
+    return form;
+  }
+
+  /** Fill every form back to front, so each texel holds the nearest form covering it. */
+  raster(): void {
+    const order = [...this.forms].sort((a, b) => a.depth - b.depth || a.id - b.id);
+    for (const f of order) this.scanFill(f);
+    this.rastered = true;
+  }
+
+  private scanFill(f: Form): void {
+    const poly = f.poly;
+    const r0 = Math.max(0, Math.ceil(f.box.y0 * SY - 0.5));
+    const r1 = Math.min(OWNER_H - 1, Math.floor(f.box.y1 * SY - 0.5));
+    if (r1 < r0) return;
+    const rows: number[][] = Array.from({ length: r1 - r0 + 1 }, () => []);
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      let [ax, ay] = poly[j];
+      let [bx, by] = poly[i];
+      if (ay === by) continue;
+      if (ay > by) [ax, ay, bx, by] = [bx, by, ax, ay];
+      const ra = Math.max(r0, Math.ceil(ay * SY - 0.5));
+      const rb = Math.min(r1, Math.ceil(by * SY - 0.5) - 1);
+      const k = (bx - ax) / (by - ay);
+      for (let r = ra; r <= rb; r++) rows[r - r0].push(ax + ((r + 0.5) / SY - ay) * k);
+    }
+    for (let r = r0; r <= r1; r++) {
+      const xs = rows[r - r0].sort((a, b) => a - b);
+      for (let k = 0; k + 1 < xs.length; k += 2) {
+        const c0 = Math.max(0, Math.ceil(xs[k] * SX - 0.5));
+        const c1 = Math.min(OWNER_W - 1, Math.floor(xs[k + 1] * SX - 0.5));
+        if (c1 >= c0) this.owner.fill(f.id, r * OWNER_W + c0, r * OWNER_W + c1 + 1);
+      }
+    }
+  }
+
+  /** Id of the frontmost form at a point, 0 for bare paper. */
+  ownerAt(x: number, y: number): number {
+    const c = Math.floor(x * SX);
+    const r = Math.floor(y * SY);
+    if (c < 0 || r < 0 || c >= OWNER_W || r >= OWNER_H) return 0;
+    return this.owner[r * OWNER_W + c];
+  }
+
+  depthAt(x: number, y: number): number {
+    return this.depths[this.ownerAt(x, y)];
+  }
+
+  /** Whether a nearer form covers any of a disc around the point. */
+  hidden(x: number, y: number, r: number, depth: number): boolean {
+    const lim = depth + 1e-6;
+    if (this.depthAt(x, y) > lim) return true;
+    for (let k = 0; k < 6; k++) {
+      const a = (k * Math.PI) / 3 + 0.4;
+      if (this.depthAt(x + r * Math.cos(a), y + r * Math.sin(a)) > lim) return true;
+    }
+    return false;
+  }
+
+  /** Lay a soft round dab of wash, stopping where a nearer form covers the paper. */
+  dab(ch: Ch, x: number, y: number, radius: number, amount: number, depth: number): void {
+    const s = WASH_W;
+    const cx = x * s - 0.5;
+    const cy = y * s - 0.5;
+    const rt = radius * s;
+    const reach = Math.ceil(rt * 2);
+    const i0 = Math.max(0, Math.floor(cx) - reach);
+    const i1 = Math.min(WASH_W - 1, Math.ceil(cx) + reach);
+    const j0 = Math.max(0, Math.floor(cy) - reach);
+    const j1 = Math.min(WASH_H - 1, Math.ceil(cy) + reach);
+    const inv = 1 / (2 * rt * rt);
+    const lim = depth + 1e-6;
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const d2 = (i - cx) ** 2 + (j - cy) ** 2;
+        if (d2 > 4 * rt * rt) continue;
+        if (this.depths[this.owner[(2 * j + 1) * OWNER_W + 2 * i + 1]] > lim) continue;
+        this.acc[(j * WASH_W + i) * 4 + ch] += amount * Math.exp(-d2 * inv);
+      }
+    }
+  }
+
+  /** The finished wash and depth textures. */
+  bake(noise: ValueNoise): Baked {
+    // Pigment never lies evenly: a slow mottle, sampled on a coarse grid and interpolated.
+    const MW = 136;
+    const MH = 241;
+    const mottle = new Float32Array(MW * MH);
+    for (let j = 0; j < MH; j++) {
+      for (let i = 0; i < MW; i++) {
+        const x = i / (MW - 1);
+        const y = (j / (MH - 1)) * H;
+        mottle[j * MW + i] = 0.55 + 0.9 * (noise.noise(x * 9, y * 9, 41.5) - 0.47) + 0.6 * (noise.noise(x * 31, y * 31, 17.2) - 0.47);
+      }
+    }
+    const mottleAt = (x: number, y: number) => {
+      const u = clamp(x, 0, 1) * (MW - 1);
+      const v = clamp(y / H, 0, 1) * (MH - 1);
+      const i = Math.min(MW - 2, Math.floor(u));
+      const j = Math.min(MH - 2, Math.floor(v));
+      const fu = u - i;
+      const fv = v - j;
+      const a = mottle[j * MW + i] + fu * (mottle[j * MW + i + 1] - mottle[j * MW + i]);
+      const b = mottle[(j + 1) * MW + i] + fu * (mottle[(j + 1) * MW + i + 1] - mottle[(j + 1) * MW + i]);
+      return a + fv * (b - a);
+    };
+
+    const data = new Uint8Array(WASH_W * WASH_H * 4);
+    const ids = [0, 0, 0, 0];
+    const chan = [0, 0, 0, 0];
+    for (let j = 0; j < WASH_H; j++) {
+      for (let i = 0; i < WASH_W; i++) {
+        const x = (i + 0.5) / WASH_W;
+        const y = (j + 0.5) / WASH_W;
+        ids[0] = this.owner[2 * j * OWNER_W + 2 * i];
+        ids[1] = this.owner[2 * j * OWNER_W + 2 * i + 1];
+        ids[2] = this.owner[(2 * j + 1) * OWNER_W + 2 * i];
+        ids[3] = this.owner[(2 * j + 1) * OWNER_W + 2 * i + 1];
+        chan[0] = chan[1] = chan[2] = chan[3] = 0;
+        for (let k = 0; k < 4; k++) {
+          const id = ids[k];
+          if (!id) continue;
+          let same = 0;
+          for (let m = 0; m < k; m++) if (ids[m] === id) same = 1;
+          if (same) continue;
+          let share = 0;
+          for (let m = k; m < 4; m++) if (ids[m] === id) share += 0.25;
+          const f = this.forms[id - 1].fill;
+          if (!f) continue;
+          const t = clamp((y - f.top) / (f.bottom - f.top));
+          const keep = f.keep ? f.keep(x, y) : 1;
+          if (keep <= 0) continue;
+          const m = mottleAt(x, y);
+          const w = share * keep;
+          chan[0] += w * ((f.ink ?? 0) * m + (f.inkAt ? f.inkAt(x, y) : 0));
+          chan[1] += w * (f.rock ?? 0) * (1 - smoothstep(0.45, 0.95, t)) * m;
+          chan[2] += w * (f.earth ?? 0) * smoothstep(0.3, 0.85, t) * (0.6 + 0.4 * m);
+          chan[3] += w * (f.cool ?? 0) * m;
+        }
+        const o = (j * WASH_W + i) * 4;
+        for (let c = 0; c < 4; c++) {
+          const v = chan[c] + (1 - Math.exp(-this.acc[o + c]));
+          data[o + c] = Math.round(clamp(v) * 255);
+        }
+      }
+    }
+
+    const occ = new Uint8Array(OCC_W * OCC_H);
+    for (let j = 0; j < OCC_H; j++) {
+      for (let i = 0; i < OCC_W; i++) {
+        const d = this.depths[this.owner[(4 * j + 2) * OWNER_W + 4 * i + 2]];
+        occ[j * OCC_W + i] = d < 0 ? 0 : Math.round(clamp(d) * 255);
+      }
+    }
+    return { wash: { w: WASH_W, h: WASH_H, data }, occ: { w: OCC_W, h: OCC_H, data: occ } };
+  }
+}
+
+/** Depth of the frontmost form at a point from the baked depth texture, as the shader reads it. */
+export function occDepth(occ: Baked['occ'], x: number, y: number): number {
+  const u = clamp(x, 0, 1) * occ.w - 0.5;
+  const v = clamp(y / H, 0, 1) * occ.h - 0.5;
+  const i = Math.max(0, Math.min(occ.w - 2, Math.floor(u)));
+  const j = Math.max(0, Math.min(occ.h - 2, Math.floor(v)));
+  const fu = clamp(u - i);
+  const fv = clamp(v - j);
+  const at = (a: number, b: number) => occ.data[b * occ.w + a] / 255;
+  const top = at(i, j) + fu * (at(i + 1, j) - at(i, j));
+  const bot = at(i, j + 1) + fu * (at(i + 1, j + 1) - at(i, j + 1));
+  return top + fv * (bot - top);
+}
