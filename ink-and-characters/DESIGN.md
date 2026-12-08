@@ -247,11 +247,13 @@ plain.
 The painting is fitted inside margins at full view, so nothing covers it until you zoom:
 32 px at the sides and 72 px top and bottom on wide screens, edge to edge with 68 px above
 and below on phones, plus the device's safe-area insets. The rail sits centred in the
-bottom margin. Where the wall beside the scroll is wide enough (300 px or more), the wall
+bottom margin. Where the wall beside the scroll is wide enough (320 px or more), the wall
 label hangs to the right of it with its foot level with the scroll's bottom edge, the way
 a museum hangs one; otherwise it sits in the top margin and shortens to the title and one
 line. Zooming in is stepping close, so the label fades away and the rail floats over the
-paper on its own plate.
+paper on its own plate. The one thing allowed over the painting at full view is the notice
+line above the rail, which says why an action did nothing and leaves after 6 s; the status
+region says the same to a screen reader.
 
 ## Controls
 
@@ -266,9 +268,18 @@ what it does. While a new painting is composing, its tool is `aria-disabled` and
 turns slowly (motion-safe only); the status region announces the result.
 
 The dictionary slip hangs beside the mark it names, 16 px clear of the glyph's box as
-drawn (moved and turned): to its right, else its left, below or above. It never covers the
+drawn (moved and turned), on the side the pointer came from, so a sweep across the painting
+never runs into it: moving right, it hangs to the left; moving down, above; with no motion
+yet, to the right. When that side has no room it takes the next. It never covers the
 character it describes, however far you have zoomed, and it holds still while the pointer
-moves within one mark.
+moves within one mark. A mouse can move onto the slip and rest there to read it (WCAG
+1.4.13): once the pointer has rested on a mark for 200 ms, or clicked it, and while it heads
+for the slip inside the hull of the point where it left the mark and the slip's box, the
+marks it crosses don't take over; turning away, or resting short of the slip for 300 ms,
+lets it go. A wheel or trackpad pinch over the slip still zooms the painting. Escape closes
+the slip wherever focus is, and it stays closed until the pointer reaches another mark. On
+touch, a tap shows the slip and a double tap zooms in two times about that point, the
+one-finger way to move as well as the buttons.
 
 ## Motion values
 

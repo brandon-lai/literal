@@ -8,7 +8,8 @@ import type { Landmarks } from './landscape/types';
  *   3–8     the full painting; mist drifts, water shimmers through 水 波 流
  *   8–12.5  one slow continuous zoom into the main peak until 山 fills the frame
  *   12.5–14 hold on 山 (1.5 s); the suggested cover frame is 13 s
- *   14–18   out to the top of the falls, down the streaming 瀑, settle on 舟 and 人
+ *   14–17   out to the top of the falls and down the streaming 瀑 to the boat
+ *   17–18   settle on 舟 with 人 aboard (a full second before the pull-back)
  *   18–19.3 pull back to the full painting
  *   19.35   the seal stamps in with a small splash; hold to 20
  * Every value is a function of t and the landmarks alone.
@@ -22,8 +23,8 @@ export const SEAL_AFTER_BLOOM = 3.2;
 
 const T = {
   zoomIn: [8, 12.5],
-  toFalls: [14, 15.1],
-  downFalls: [15.1, 17.75],
+  toFalls: [14, 14.9],
+  downFalls: [14.9, 17],
   pullBack: [18, 19.3],
 } as const;
 

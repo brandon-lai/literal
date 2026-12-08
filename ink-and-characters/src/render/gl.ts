@@ -50,12 +50,18 @@ export async function loadBitmap(url: string): Promise<ImageBitmap> {
 /**
  * Upload a vertical strip of square cells as a 2D texture array, one layer per cell.
  * WebGL2 slices a TexImageSource into layers of the given height, in order.
+ *
+ * `means` (RGBA per layer) replaces the 1x1 mip level. generateMipmap halves an odd size by
+ * sampling rather than averaging: a 192 texel cell ends 6, 3, 1, and the 3 to 1 step keeps
+ * only the centre texel, where a glyph's ink is. The smallest glyphs read that level, so
+ * without the true mean they print several times too dark.
  */
 export function arrayTexture(
   gl: WebGL2RenderingContext,
   strip: ImageBitmap,
   cell: number,
   mips: boolean,
+  means?: Uint8Array,
 ): WebGLTexture {
   const layers = Math.round(strip.height / cell);
   const tex = gl.createTexture();
@@ -68,6 +74,7 @@ export function arrayTexture(
   gl.texStorage3D(gl.TEXTURE_2D_ARRAY, levels, gl.RGBA8, cell, cell, layers);
   gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, 0, cell, cell, layers, gl.RGBA, gl.UNSIGNED_BYTE, strip);
   if (mips) gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+  if (mips && means) gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, levels - 1, 0, 0, 0, 1, 1, layers, gl.RGBA, gl.UNSIGNED_BYTE, means);
   gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);

@@ -117,11 +117,15 @@ void main() {
   float wet = paint == 2 ? 0.0 : 1.0 - smoothstep(birth, birth + 1.6, uBloom);
   if (paint == 2) size *= uSeal.y;
 
-  // Pad the quad by about a pixel on every side (the UVs extrapolate into the cell's empty
-  // margin) so the filtered edge of a glyph a few pixels across is never clipped, which
-  // would lighten small glyphs and drift the tone as they shrink.
+  float emPx = size * uScale;
+  // Atmospheric softening is a full-view effect; it fades as you zoom so close-ups stay crisp.
+  float blurPx = min(1.5, aLook.y * pow(max(uZoom, 1.0), -0.75));
+
+  // Pad the quad on every side by the reach of the filter, a pixel plus any softening (the
+  // UVs extrapolate into the cell's empty margin), so the filtered edge of a glyph a few
+  // pixels across is never clipped, which would lighten small glyphs as they shrink.
   float cellPx = max(size * uCellScale * uScale, 0.001);
-  float pad = (cellPx + 2.0) / cellPx;
+  float pad = (cellPx + 2.0 * max(1.0, 0.5 * (1.0 + blurPx))) / cellPx;
   vec2 c = aCorner * size * uCellScale * pad;
   float cr = cos(rot);
   float sr = sin(rot);
@@ -129,9 +133,6 @@ void main() {
   vec2 px = (w - uCenter) * uScale + 0.5 * uViewport;
   gl_Position = vec4(px.x / uViewport.x * 2.0 - 1.0, 1.0 - px.y / uViewport.y * 2.0, 0.0, 1.0);
 
-  float emPx = size * uScale;
-  // Atmospheric softening is a full-view effect; it fades as you zoom so close-ups stay crisp.
-  float blurPx = min(1.5, aLook.y * pow(max(uZoom, 1.0), -0.75));
   float lod = max(0.0, log2(uEmTexels / max(emPx, 0.001))) + log2(1.0 + blurPx);
   bool hovered = gl_InstanceID == uHover;
   float opacity = aLook.x * alpha * landed;
@@ -157,6 +158,7 @@ uniform vec3 uPaper;
 uniform vec3 uCinnabar;
 uniform float uPxRange;
 uniform float uEmTexels;
+uniform float uCellScale;
 uniform float uScale;
 
 in vec2 vUv;
@@ -190,8 +192,14 @@ void main() {
   // Far away the mipmapped exact coverage keeps the tone right; close up the distance
   // field keeps corners sharp. Both agree on the ink's area, so the handover is invisible.
   float sharp = smoothstep(56.0, 88.0, emPx);
-  vec3 a = textureLod(uCover, vec3(vUv, vLayers.x), lod).rgb;
-  vec3 b = vLayers.z > 0.0 ? textureLod(uCover, vec3(vUv, vLayers.y), lod).rgb : a;
+  // Past the cell's edge a clamped sample repeats the edge texel, and once the glyph is a
+  // few pixels across that texel holds ink. Weight the sample by how much of the pixel's
+  // footprint lies on the cell, so the glyph keeps the same amount of ink at any size.
+  float foot = (1.0 + blurPx) / max(emPx * uCellScale, 0.001);
+  vec2 on = clamp((min(vUv + 0.5 * foot, 1.0) - max(vUv - 0.5 * foot, 0.0)) / foot, 0.0, 1.0);
+  float onCell = on.x * on.y;
+  vec3 a = textureLod(uCover, vec3(vUv, vLayers.x), lod).rgb * onCell;
+  vec3 b = vLayers.z > 0.0 ? textureLod(uCover, vec3(vUv, vLayers.y), lod).rgb * onCell : a;
   float covA = a.r;
   float covB = b.r;
   if (sharp > 0.0) {
@@ -223,11 +231,14 @@ void main() {
 
 /* ------------------------------------------------------------------ paper */
 
+// The fullscreen passes read their triangle, (-1,-1) (3,-1) (-1,3), from an attribute
+// rather than gl_VertexID: Firefox on macOS emulates attribute 0, and warns, for any
+// program without a per-vertex attribute.
 export const FULLSCREEN_VS = /* glsl */ `#version 300 es
 precision highp float;
+layout(location = 0) in vec2 aTri;
 void main() {
-  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
-  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+  gl_Position = vec4(aTri, 0.0, 1.0);
 }
 `;
 
@@ -323,11 +334,12 @@ uniform float uScale;
 uniform vec2 uViewport;
 uniform vec4 uSealBox;   // x, y, side, rotation
 uniform float uStampScale;
+layout(location = 0) in vec2 aTri;
 out vec2 vQ;
 out vec2 vWorld;
 void main() {
-  // One triangle, (-1,-1) (3,-1) (-1,3), covering seal-local [-1, 1]²; the border spans ±0.5.
-  vec2 q = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)) * 2.0 - 1.0;
+  // The fullscreen triangle, covering seal-local [-1, 1]²; the border spans ±0.5.
+  vec2 q = aTri;
   float side = uSealBox.z * uStampScale;
   float cr = cos(uSealBox.w);
   float sr = sin(uSealBox.w);

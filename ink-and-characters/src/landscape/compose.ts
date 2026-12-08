@@ -897,7 +897,7 @@ function placePines(ctx: Ctx, L: Layout, rng: Rng): void {
           add(ctx, {
             x, y, size: S * rng.range(0.9, 1.1), char: pick(rng, 'pine', 0.88), element: 'pine', part: 'pine',
             tone: clamp(0.98 - 0.14 * Math.max(0, v) + rng.range(-0.04, 0.02)), depth: 0.95,
-          }, rng, 6);
+          }, rng, 5);
         },
       });
     }
@@ -906,7 +906,7 @@ function placePines(ctx: Ctx, L: Layout, rng: Rng): void {
       for (const p of walk(b, () => S * 0.8, rng, 0.15)) {
         const s = 0.0098 * k * rng.range(0.92, 1.05);
         if (ctx.solid.tryAdd(p.x, p.y, s * 0.36)) {
-          add(ctx, { x: p.x, y: p.y, size: s, char: '木', element: 'pine', part: 'pine', tone: rng.range(0.88, 0.95), depth: 0.95 }, rng, 6);
+          add(ctx, { x: p.x, y: p.y, size: s, char: '木', element: 'pine', part: 'pine', tone: rng.range(0.88, 0.95), depth: 0.95 }, rng, 5);
         }
       }
     }

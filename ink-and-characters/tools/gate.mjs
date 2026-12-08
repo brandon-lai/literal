@@ -18,9 +18,11 @@
 //            is 1080x1920 and the CSS box is 1080/dpr by 1920/dpr every time
 //   frames   1080x1920 captures at the PRD's beats
 //   zoom     a capture at maximum zoom in every part of the picture
+//   tone     the same patch of painting holds its tone from full view to 64x, on
+//            the reel's 1080x1920 buffer and in a small window at pixel ratio 1
 //   grid     the same spot at three zoom levels
 //   seeds    the full view on a 390 px phone, then three new paintings made by
-//            tapping New painting
+//            tapping New painting (SEEDS=a,b,c,d paints those seeds by URL instead)
 //   input    drag, wheel, double-click, hover, the keyboard, the control rail,
 //            About, motion, New painting, and on a touch phone tap, pinch and
 //            one-finger pan, all sent as real input events
@@ -227,10 +229,10 @@ async function gpuCheck(b, label) {
   check(`${label}: real GPU, not SwiftShader`, !/swiftshader|llvmpipe|software/i.test(r), r);
 }
 
-/** Where the painting's full-view corners sit, in page CSS px. */
+/** Where the painting's corners sit, in page CSS px (v: the canvas, which `__ink` measures from). */
 async function artRect(b) {
   return b.eval(`(() => {
-    const v = document.querySelector('#viewport').getBoundingClientRect();
+    const v = document.querySelector('#ink').getBoundingClientRect();
     const a = __ink.toScreen(0, 0), z = __ink.toScreen(${W}, ${H});
     return { x: v.left + a.x, y: v.top + a.y, width: z.x - a.x, height: z.y - a.y, vx: v.left, vy: v.top };
   })()`);
@@ -239,7 +241,7 @@ async function artRect(b) {
 /** A glyph's centre in page CSS px under the current camera. */
 const screenOf = (b, wx, wy) =>
   b.eval(`(() => {
-    const v = document.querySelector('#viewport').getBoundingClientRect();
+    const v = document.querySelector('#ink').getBoundingClientRect();
     const p = __ink.toScreen(${wx}, ${wy});
     return { x: v.left + p.x, y: v.top + p.y };
   })()`);
@@ -247,7 +249,7 @@ const screenOf = (b, wx, wy) =>
 /** The world point under a page position, from the inverse of `__ink.toScreen` (it is affine). */
 const worldOf = (b, px, py) =>
   b.eval(`(() => {
-    const v = document.querySelector('#viewport').getBoundingClientRect();
+    const v = document.querySelector('#ink').getBoundingClientRect();
     const o = __ink.toScreen(0, 0), ex = __ink.toScreen(1, 0), ey = __ink.toScreen(0, 1);
     return { x: (${px} - v.left - o.x) / (ex.x - o.x), y: (${py} - v.top - o.y) / (ey.y - o.y) };
   })()`);
@@ -264,7 +266,7 @@ const slipClear = async (b, index, label) => {
   const s = await b.eval(`(() => {
     const g = __ink.drawn()[${index}], p = __ink.poseOf(${index}), at = __ink.toScreen(p.x, p.y);
     const r = ((g.size * __ink.info().fit) / __ink.cam().w / 2) * (Math.abs(Math.cos(p.rot)) + Math.abs(Math.sin(p.rot)));
-    const v = document.querySelector('#viewport').getBoundingClientRect();
+    const v = document.querySelector('#ink').getBoundingClientRect();
     const c = document.querySelector('#card').getBoundingClientRect();
     const l = c.left - v.left, t = c.top - v.top;
     const clear = l >= at.x + r || l + c.width <= at.x - r || t >= at.y + r || t + c.height <= at.y - r;
@@ -479,6 +481,109 @@ async function zoom() {
   }
 }
 
+// Time is frozen, so only the rendering changes as the camera steps in by 2^(1/4) from 1x to
+// 64x about each part's centre. At every step, read the mean ink of fixed squares of the
+// painting around that centre (0.25, 0.05 and 0.01 of its width), wherever the square is at
+// least 48 px across and wholly in frame, straight from the drawing buffer, weighting the
+// pixels its edges cut by how much of each lies inside. Ink is measured against the paper
+// token, in the buffer's own values, where the blending happens.
+const TONE_SQUARES = [0.25, 0.05, 0.01];
+const TONE_SPREAD = 0.08;
+const TONE_STEP = 0.04;
+
+async function tone() {
+  for (const [label, opts, query] of [
+    ['reel 1080x1920', { width: 1080, height: 1920 }, '?seed=heron&frame=reel'],
+    ['window 390x844 at dpr 1', { width: 390, height: 844 }, '?seed=heron'],
+  ]) {
+    const b = await launch(opts);
+    try {
+      await b.goto(url(query));
+      await sleep(800);
+      await gpuCheck(b, `tone ${label}`);
+      const series = await b.eval(`(() => {
+        for (const el of document.querySelectorAll('.rail, .wall-label')) el.style.visibility = 'hidden';
+        __ink.renderAt(6);
+        const canvas = document.querySelector('#ink');
+        const gl = canvas.getContext('webgl2');
+        const bw = gl.drawingBufferWidth, bh = gl.drawingBufferHeight;
+        const dpr = bw / canvas.getBoundingClientRect().width;
+        const px = new Uint8Array(bw * bh * 4);
+        const paper = 0.2126 * 0xf2 + 0.7152 * 0xea + 0.0722 * 0xd8;
+        const gs = __ink.drawn();
+        const by = {};
+        gs.forEach((g, i) => (by[g.part] ??= []).push(g));
+        const spots = {};
+        for (const [part, list] of Object.entries(by)) {
+          if (list.length < 12 || part === 'seal' || part === 'inscription') continue;
+          let x = 0, y = 0;
+          for (const g of list) { x += g.x; y += g.y; }
+          spots[part] = { x: x / list.length, y: y / list.length };
+        }
+        const L = __ink.scene().landmarks;
+        spots['the 山 landing'] = { x: L.hero.x, y: L.hero.y };
+        const out = {};
+        for (const [part, c] of Object.entries(spots)) {
+          const rows = ${JSON.stringify(TONE_SQUARES)}.map(() => []);
+          for (let k = 0; k <= 24; k++) {
+            const zoom = 2 ** (k / 4);
+            __ink.setCam({ x: c.x, y: c.y, w: 1 / zoom });
+            __ink.hash();
+            gl.readPixels(0, 0, bw, bh, gl.RGBA, gl.UNSIGNED_BYTE, px);
+            ${JSON.stringify(TONE_SQUARES)}.forEach((s, j) => {
+              const a = __ink.toScreen(c.x - s / 2, c.y - s / 2);
+              const z = __ink.toScreen(c.x + s / 2, c.y + s / 2);
+              const X0 = a.x * dpr, Y0 = a.y * dpr, X1 = z.x * dpr, Y1 = z.y * dpr;
+              if (X1 - X0 < 48 || X0 < 0 || Y0 < 0 || X1 > bw || Y1 > bh) return;
+              let sum = 0, area = 0;
+              for (let y = Math.floor(Y0); y < Math.ceil(Y1); y++) {
+                const wy = Math.min(y + 1, Y1) - Math.max(y, Y0);
+                const row = (bh - 1 - y) * bw * 4;
+                for (let x = Math.floor(X0); x < Math.ceil(X1); x++) {
+                  const wgt = wy * (Math.min(x + 1, X1) - Math.max(x, X0));
+                  const i = row + x * 4;
+                  sum += wgt * (0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2]);
+                  area += wgt;
+                }
+              }
+              rows[j].push({ zoom, side: Math.round(X1 - X0), ink: 1 - sum / area / paper });
+            });
+          }
+          out[part] = rows;
+        }
+        return out;
+      })()`);
+      writeFileSync(join(OUT, `tone-${label.split(' ')[0]}.json`), JSON.stringify(series, null, 2));
+      let worstSpread = { v: 0 }, worstStep = { v: 0 };
+      const lines = [];
+      for (const [part, rows] of Object.entries(series)) {
+        rows.forEach((row, j) => {
+          if (row.length < 3) return;
+          const inks = row.map((r) => r.ink);
+          const mean = inks.reduce((a, v) => a + v, 0) / inks.length;
+          // Patches of nearly bare paper carry no tone to drift; judge the ones with ink.
+          if (mean < 0.01) return;
+          const spread = (Math.max(...inks) - Math.min(...inks)) / mean;
+          let step = 0, at = 0;
+          for (let i = 1; i < inks.length; i++) {
+            const d = Math.abs(inks[i] - inks[i - 1]) / mean;
+            if (d > step) { step = d; at = row[i].zoom; }
+          }
+          const where = `${part} ${TONE_SQUARES[j]} (${row[0].zoom.toFixed(2)}x-${row.at(-1).zoom.toFixed(0)}x)`;
+          lines.push(`${where}: ink ${mean.toFixed(3)}, spread ${(spread * 100).toFixed(1)}%, largest step ${(step * 100).toFixed(1)}% at ${at.toFixed(2)}x`);
+          if (spread > worstSpread.v) worstSpread = { v: spread, where };
+          if (step > worstStep.v) worstStep = { v: step, where: `${where} at ${at.toFixed(2)}x` };
+        });
+      }
+      writeFileSync(join(OUT, `tone-${label.split(' ')[0]}.txt`), lines.join('\n') + '\n');
+      check(`tone ${label}: each patch keeps its tone from full view to 64x (within ${TONE_SPREAD * 100}%)`, worstSpread.v <= TONE_SPREAD, `${lines.length} patches; worst ${(worstSpread.v * 100).toFixed(1)}%, ${worstSpread.where}`);
+      check(`tone ${label}: no step of the zoom pops (within ${TONE_STEP * 100}% per 2^(1/4))`, worstStep.v <= TONE_STEP, `worst ${(worstStep.v * 100).toFixed(1)}%, ${worstStep.where}`);
+    } finally {
+      await b.close();
+    }
+  }
+}
+
 async function grid() {
   mkdirSync(join(OUT, 'grid'), { recursive: true });
   // Full-viewport PNGs of this much detail at dpr 2 can stall headless Chrome; a 1080x1920
@@ -504,10 +609,13 @@ async function seeds() {
   mkdirSync(join(OUT, 'seeds'), { recursive: true });
   const b = await launch({ width: 390, height: 844, dpr: 3, mobile: true, touch: true });
   const made = [];
+  // SEEDS=a,b,c,d paints those seeds by URL instead, to re-capture a set already shown.
+  const fixed = process.env.SEEDS ? process.env.SEEDS.split(',') : null;
   try {
-    await b.goto(url(''));
-    for (let n = 0; n < 4; n++) {
-      if (n > 0) {
+    await b.goto(url(fixed ? `?seed=${encodeURIComponent(fixed[0])}` : ''));
+    for (let n = 0; n < (fixed ? fixed.length : 4); n++) {
+      if (fixed && n > 0) await b.goto(url(`?seed=${encodeURIComponent(fixed[n])}`));
+      else if (n > 0) {
         const before = await b.eval('__ink.seed');
         const r = await b.eval(`(() => { const r = document.querySelector('[data-action=regenerate]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
         await b.touch('touchStart', [[r.x, r.y]]);
@@ -523,8 +631,11 @@ async function seeds() {
       made.push({ file, seed, href: await b.eval('location.href') });
     }
     writeFileSync(join(OUT, 'seeds', 'index.json'), JSON.stringify(made, null, 2));
-    check('seeds: New painting made three different paintings', new Set(made.map((m) => m.seed)).size === 4, made.map((m) => m.seed).join(', '));
-    check('seeds: the URL carries each new seed', made.slice(1).every((m) => new URL(m.href).searchParams.get('seed') === m.seed));
+    if (fixed) check('seeds: painted each seed asked for', made.every((m, n) => m.seed === fixed[n]), made.map((m) => m.seed).join(', '));
+    else {
+      check('seeds: New painting made three different paintings', new Set(made.map((m) => m.seed)).size === 4, made.map((m) => m.seed).join(', '));
+      check('seeds: the URL carries each new seed', made.slice(1).every((m) => new URL(m.href).searchParams.get('seed') === m.seed));
+    }
   } finally {
     await b.close();
   }
@@ -543,12 +654,75 @@ async function input() {
     const p = await screenOf(b, pine.x, pine.y);
     for (let i = 1; i <= 8; i++) await b.mouse('mouseMoved', p.x - 40 + i * 5, p.y - 20 + i * 2.5);
     await sleep(200);
-    const local = { x: p.x - (await artRect(b)).vx, y: p.y - (await artRect(b)).vy };
+    const ar0 = await artRect(b);
+    const local = { x: p.x - ar0.vx, y: p.y - ar0.vy, vx: ar0.vx, vy: ar0.vy };
     const under = await b.eval(`__ink.pickAt(${local.x}, ${local.y}, 4)`);
     const hovered = await cardState(b);
     check('hover: the slip names the glyph under the pointer', hovered.shown && under && hovered.glyph === under.char, `${under?.char} under the pointer, slip shows ${hovered.glyph}`);
     readingsOk(hovered, 'hover');
     if (under) await slipClear(b, under.index, 'hover');
+
+    // WCAG 1.4.13 hoverable: walk the mouse from the mark onto its slip, across the marks
+    // between them, and rest there.
+    const sr = await b.eval(`(() => { const r = document.querySelector('#card').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    const seenOnWay = [];
+    for (let i = 1; i <= 16; i++) {
+      await b.mouse('mouseMoved', p.x + ((sr.x - p.x) * i) / 16, p.y + ((sr.y - p.y) * i) / 16);
+      await sleep(12);
+      const c = await cardState(b);
+      seenOnWay.push(c.shown ? c.glyph : '·');
+    }
+    await sleep(700);
+    const rest = await cardState(b);
+    const overSlip = await b.eval(`document.elementFromPoint(${sr.x}, ${sr.y})?.closest('#card') !== null`);
+    check('hover: the pointer can move onto the slip and rest there', overSlip && rest.shown && rest.glyph === under?.char && seenOnWay.every((g) => g === under?.char), `on the way ${seenOnWay.join('')}; after 700 ms on it, ${rest.shown ? rest.glyph : 'gone'}`);
+    const sw0 = (await b.eval('__ink.cam()')).w;
+    await b.mouse('mouseWheel', sr.x, sr.y, { deltaX: 0, deltaY: -120 });
+    await sleep(200);
+    const sw1 = (await b.eval('__ink.cam()')).w;
+    check('hover: a wheel over the slip still zooms the painting', sw1 < sw0 * 0.95 && !(await cardState(b)).shown, `w ${sw0.toFixed(3)} → ${sw1.toFixed(3)}`);
+    await b.eval(`__ink.setCam({ x: ${W / 2}, y: ${H / 2}, w: 1 })`);
+    await sleep(150);
+
+    // WCAG 1.4.13 dismissible: Escape closes it with focus anywhere, and it stays closed on that mark.
+    await b.eval('document.activeElement?.blur()');
+    await b.mouse('mouseMoved', p.x - 30, p.y);
+    await b.mouse('mouseMoved', p.x, p.y);
+    await sleep(200);
+    const before = await cardState(b);
+    const mark = await b.eval('__ink.info().hover');
+    const atP = await b.eval(`__ink.pickAt(${p.x - local.vx}, ${p.y - local.vy}, 3)?.index ?? -1`);
+    await b.key('Escape');
+    await sleep(150);
+    const esc = await cardState(b);
+    const focusAt = await b.eval(`document.activeElement === document.body ? 'body' : document.activeElement.id`);
+    // Nudge the pointer to another point on the same mark: the slip must stay closed.
+    const nudge = await b.eval(`(() => {
+      for (const d of [0.25, 0.5, 0.75, 1, 1.5]) for (const [dx, dy] of [[d, 0], [-d, 0], [0, d], [0, -d]]) {
+        if (__ink.pickAt(${p.x - local.vx} + dx, ${p.y - local.vy} + dy, 3)?.index === ${mark ?? -1}) return [dx, dy];
+      }
+      return null;
+    })()`);
+    if (nudge) await b.mouse('mouseMoved', p.x + nudge[0], p.y + nudge[1]);
+    await sleep(150);
+    const stays = await cardState(b);
+    // Then onto a different mark: it comes back.
+    const other = await b.eval(`(() => {
+      for (let d = 4; d < 60; d += 2) for (const [dx, dy] of [[d, 0], [-d, 0], [0, d], [0, -d]]) {
+        const g = __ink.pickAt(${p.x - local.vx} + dx, ${p.y - local.vy} + dy, 3);
+        if (g && g.index !== ${mark ?? -1}) return [dx, dy, g.char];
+      }
+      return null;
+    })()`);
+    if (other) await b.mouse('mouseMoved', p.x + other[0], p.y + other[1]);
+    await sleep(150);
+    const returned = await cardState(b);
+    check(
+      'Escape: closes the slip with focus on the page; it stays closed on that mark and returns on another',
+      before.shown && mark === atP && !esc.shown && nudge && !stays.shown && other && returned.shown && returned.glyph === other[2],
+      `${before.glyph} shown${mark === atP ? '' : ' (not the mark under the pointer)'}, focus on ${focusAt}; Escape ${esc.shown ? 'left it' : 'closed it'}; nudged ${nudge?.join(', ')} px on the same mark: ${stays.shown ? 'shown again' : 'still closed'}; moved to ${other?.[2]}: ${returned.shown ? returned.glyph : 'closed'}`,
+    );
+    await b.mouse('mouseMoved', p.x - 60, p.y - 40);
     await b.mouse('mouseMoved', 20, 450);
     await sleep(200);
     check('hover: the slip goes when the pointer leaves', !(await cardState(b)).shown);
@@ -656,6 +830,22 @@ async function input() {
     await b.key('Escape');
     await sleep(200);
     check('keyboard: Escape closes the slip', !(await cardState(b)).shown);
+    // Setup only: find a view with nothing at its centre (open sky), then press Enter there.
+    const empty = await b.eval(`(() => {
+      const [w, h] = __ink.info().css;
+      for (let y = 0.01; y < ${H}; y += 0.013) for (let x = 0.01; x < ${W}; x += 0.013) {
+        __ink.setCam({ x, y, w: 0.05 });
+        if (!__ink.pickAt(w / 2, h / 2, 24)) return { x, y };
+      }
+      return null;
+    })()`);
+    await sleep(150);
+    await b.key('Enter');
+    await sleep(200);
+    const nothing = await b.eval(`[document.querySelector('#notice').hidden, document.querySelector('#notice').textContent, document.querySelector('#status').textContent, document.querySelector('#card').hidden]`);
+    check('keyboard: Enter on empty paper says so on screen and aloud', empty && !nothing[0] && nothing[1].startsWith('No character') && nothing[2] === nothing[1] && nothing[3], `at ${empty ? empty.x.toFixed(2) + ', ' + empty.y.toFixed(2) : 'none found'}: “${nothing[1]}”`);
+    await b.key('0');
+    await sleep(900);
 
     // The control rail: one Tab stop, arrows between tools.
     await b.key('Tab');
@@ -706,6 +896,18 @@ async function input() {
     await sleep(300);
     const s1 = await b.eval(`[__ink.seed, __ink.glyphs, new URL(location.href).searchParams.get('seed'), document.querySelector('[data-count]').textContent]`);
     check('regenerate: a click paints a new seed and puts it in the URL', s1[0] !== s0[0] && s1[2] === s1[0], `${s0[0]} → ${s1[0]}, ${s1[1]} glyphs, label says ${s1[3]}`);
+    // The browser's own Back and Forward.
+    const go = async (step) => {
+      const h = await b.send('Page.getNavigationHistory');
+      await b.send('Page.navigateToHistoryEntry', { entryId: h.entries[h.currentIndex + step].id });
+    };
+    await go(-1);
+    for (let i = 0; i < 100 && (await b.eval('__ink.seed')) !== s0[0]; i++) await sleep(100);
+    const back = await b.eval(`[__ink.seed, new URL(location.href).searchParams.get('seed'), __ink.ready]`);
+    await go(1);
+    for (let i = 0; i < 100 && (await b.eval('__ink.seed')) !== s1[0]; i++) await sleep(100);
+    const fwd = await b.eval(`[__ink.seed, new URL(location.href).searchParams.get('seed')]`);
+    check('regenerate: Back returns to the painting before, Forward to the new one', back[0] === s0[0] && back[1] === s0[0] && fwd[0] === s1[0] && fwd[1] === s1[0], `Back ${back[0]} (URL ${back[1]}), Forward ${fwd[0]} (URL ${fwd[1]})`);
   } finally {
     await b.close();
   }
@@ -780,8 +982,50 @@ async function input() {
     await sleep(300);
     const w2 = (await t.eval('__ink.cam()')).w;
     check('pinch: two fingers together zoom back out', w2 > w1 * 4, `w ${w1.toFixed(3)} → ${w2.toFixed(3)}`);
+
+    // WCAG 2.5.7: one finger can zoom to a place without dragging. Double-tap the peak.
+    const q0 = await screenOf(t, hero.x, hero.y);
+    const qp = [Math.round(q0.x), Math.round(q0.y)];
+    const qw = await worldOf(t, qp[0], qp[1]);
+    for (let k = 0; k < 2; k++) {
+      await t.touch('touchStart', [qp]);
+      await sleep(40);
+      await t.touch('touchEnd', []);
+      await sleep(90);
+    }
+    await sleep(900);
+    const w3 = (await t.eval('__ink.cam()')).w;
+    const q1 = await screenOf(t, qw.x, qw.y);
+    check('double tap: zooms in 2x about the finger', Math.abs(w2 / w3 - 2) < 0.05 && Math.hypot(q1.x - qp[0], q1.y - qp[1]) < 2 && !(await cardState(t)).shown, `w ${w2.toFixed(3)} → ${w3.toFixed(3)}, the point under the finger moved ${Math.hypot(q1.x - qp[0], q1.y - qp[1]).toFixed(1)} px`);
   } finally {
     await t.close();
+  }
+  await reelInput();
+}
+
+async function reelInput() {
+  // ?frame=reel without record: the canvas is centred inside a wider window.
+  const b = await launch({ width: 1440, height: 900, dpr: 2 });
+  try {
+    await b.goto(url('?frame=reel&seed=heron'));
+    await sleep(8000);
+    const art = await artRect(b);
+    const pine = await b.eval(`(() => { const gs = __ink.drawn(); return gs.find((g) => g.part === 'pine' && g.size > 0.006); })()`);
+    const p = await screenOf(b, pine.x, pine.y);
+    for (let i = 1; i <= 8; i++) await b.mouse('mouseMoved', p.x - 40 + i * 5, p.y - 20 + i * 2.5);
+    await sleep(200);
+    const under = await b.eval(`__ink.pickAt(${p.x - art.vx}, ${p.y - art.vy}, 4)`);
+    const c = await cardState(b);
+    check('reel: the canvas is centred in the window', art.vx > 100, `canvas at x ${art.vx.toFixed(0)} px`);
+    check('reel: hover names the glyph under the pointer', c.shown && under && c.glyph === under.char, `${under?.char} under the pointer, slip shows ${c.glyph}`);
+    if (under) await slipClear(b, under.index, 'reel hover');
+    const inside = await b.eval(`(() => {
+      const f = document.querySelector('#ink').getBoundingClientRect(), c = document.querySelector('#card').getBoundingClientRect();
+      return [c.left >= f.left && c.right <= f.right && c.top >= f.top && c.bottom <= f.bottom, Math.round(c.left - f.left), Math.round(c.top - f.top)];
+    })()`);
+    check('reel: the slip stays inside the frame a recording keeps', inside[0], `slip at ${inside[1]}, ${inside[2]} in the frame`);
+  } finally {
+    await b.close();
   }
 }
 
@@ -815,7 +1059,7 @@ async function network() {
 
 // ------------------------------------------------------------------ run
 
-const CHECKS = { hashes, fps, reel, frames, zoom, grid, seeds, input, network };
+const CHECKS = { hashes, fps, reel, frames, zoom, tone, grid, seeds, input, network };
 mkdirSync(OUT, { recursive: true });
 const run = CHECK === 'all' ? Object.keys(CHECKS) : CHECK.split(',');
 for (const name of run) {

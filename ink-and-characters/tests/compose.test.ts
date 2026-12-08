@@ -134,6 +134,18 @@ describe.each(SEEDS)('seed %s', (seed) => {
       }
     }
   });
+
+  test('glyphs stand upright within 5°, except water, which follows the flow, and scattered moss', () => {
+    const free = new Set(['river', 'moss']);
+    const limit = (5 * Math.PI) / 180 + 1e-9;
+    let checked = 0;
+    for (const g of scene(seed).glyphs) {
+      if (free.has(g.element)) continue;
+      if (Math.abs(g.rot) > limit) throw new Error(`${g.char} (${g.part}) leans ${((g.rot * 180) / Math.PI).toFixed(1)}°`);
+      checked++;
+    }
+    expect(checked).toBeGreaterThan(1000);
+  });
 });
 
 describe('composition', () => {

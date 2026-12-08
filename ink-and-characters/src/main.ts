@@ -12,7 +12,7 @@ import { Renderer, type Frame, type View } from './render/renderer';
 import { compose } from './scene';
 import { buildSequence, DURATION, SEAL_AFTER_BLOOM, SEAL_AT, sealAt, type Sequence } from './sequence';
 import { dictionaryHtml } from './ui/about';
-import { announcement, Card } from './ui/card';
+import { announcement, Card, type Side } from './ui/card';
 import { describeHtml } from './ui/describe';
 import { rail } from './ui/rail';
 
@@ -32,6 +32,7 @@ const tParam = q.get('t');
 const FIXED_T = tParam !== null && tParam.trim() !== '' && Number.isFinite(Number(tParam)) ? Number(tParam) : null;
 /** The seed record mode uses unless told otherwise, and the painting a first visit sees. */
 export const DEFAULT_SEED = 'heron';
+const NOTHING_AT_CENTRE = 'No character at the centre. Zoom in or move, then try again.';
 const REEL_W = 1080;
 const REEL_H = 1920;
 /** Where a still painting stops: mist part-way along, the water mid-shimmer. */
@@ -41,6 +42,8 @@ const BUTTON_ZOOM = 1.6;
 const root = document.documentElement;
 root.dataset.mode = RECORD ? 'record' : 'interactive';
 root.dataset.frame = REEL ? 'reel' : 'fill';
+
+type Pt = { x: number; y: number };
 
 const $ = <T extends Element = HTMLElement>(sel: string) => document.querySelector(sel) as T;
 
@@ -387,6 +390,9 @@ async function boot(): Promise<void> {
     return pick(drawn, scene.landmarks, timeNow(), bloom, seal, p.x, p.y, (slopPx * cam.w) / fitCss());
   }
 
+  /** Sides for the slip, best first; hover passes the pointer's motion so the slip trails it. */
+  let slipSides: readonly Side[] | undefined;
+
   function showCard(i: number, speak: boolean): void {
     if (i < 0) {
       card.hide();
@@ -402,8 +408,10 @@ async function boot(): Promise<void> {
     // The card hangs beside the glyph's box as drawn (moved and turned), not beside the pointer.
     const p = scene ? pose(g, t, scene.landmarks) : g;
     const at = toScreen(cam, p.x, p.y);
+    const fr = canvas.getBoundingClientRect();
     const r = ((g.size * fitCss()) / cam.w / 2) * (Math.abs(Math.cos(p.rot)) + Math.abs(Math.sin(p.rot)));
-    card.show(info, { ...at, r }, viewport.getBoundingClientRect());
+    // Held inside the drawn frame, so a recording of the reel frame keeps the slip whole.
+    card.show(info, { x: fr.left + at.x, y: fr.top + at.y, r }, fr, slipSides);
     if (speak) status.textContent = announcement(info);
     if (hover !== i) {
       hover = i;
@@ -453,6 +461,8 @@ async function boot(): Promise<void> {
       seed,
       maxZoom: MAX_ZOOM,
       renderer: gl.getParameter(gl.RENDERER),
+      /** The glyph the slip names, or -1. */
+      hover,
     }),
     scene: () => scene,
     drawn: () => drawn,
@@ -503,6 +513,119 @@ async function boot(): Promise<void> {
       animateTo({ ...base, x: base.x + fx * stage.cssW * k, y: base.y + fy * stage.cssH * k });
     };
 
+    const noticeEl = $('#notice');
+    let noticeTimer = 0;
+    const notice = (text: string) => {
+      noticeEl.textContent = text;
+      noticeEl.hidden = false;
+      clearTimeout(noticeTimer);
+      noticeTimer = window.setTimeout(() => (noticeEl.hidden = true), 6000);
+    };
+
+    // WCAG 1.4.13. The pointer can travel from a mark onto its slip: once it has lingered on
+    // the mark, and while it heads for the slip inside the hull of where it left the mark and
+    // the slip's box, the marks it crosses don't take over (the safe area menus use). The slip
+    // hangs on the side the pointer came from, so sweeping across the painting never runs
+    // into it. Escape closes the slip from anywhere, and it stays closed until the pointer
+    // finds another mark.
+    const cardEl = $('#card');
+    let aim: { x: number; y: number; d: number } | null = null;
+    let lastPtr: { x: number; y: number } | null = null;
+    let trend = { x: 0, y: 0 };
+    let shownAt = 0;
+    let holdTimer = 0;
+    let onSlip = false;
+    let dismissed = -1;
+    const LINGER_MS = 200;
+    const trailing = (): readonly Side[] => {
+      const { x, y } = trend;
+      if (Math.hypot(x, y) < 0.75) return ['right', 'left', 'below', 'above'];
+      if (Math.abs(x) >= Math.abs(y)) return x > 0 ? ['left', 'above', 'below', 'right'] : ['right', 'below', 'above', 'left'];
+      return y > 0 ? ['above', 'right', 'left', 'below'] : ['below', 'right', 'left', 'above'];
+    };
+    const slipRect = () => (card.info && !cardEl.hidden ? cardEl.getBoundingClientRect() : null);
+    const distTo = (r: DOMRect, x: number, y: number) =>
+      Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom));
+    const side = (a: Pt, b: Pt, c: Pt) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+    const inTriangle = (p: Pt, a: Pt, b: Pt, c: Pt) => {
+      const [d1, d2, d3] = [side(p, a, b), side(p, b, c), side(p, c, a)];
+      return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0));
+    };
+    const headingForSlip = (x: number, y: number) => {
+      const r = slipRect();
+      if (!aim || !r) return false;
+      const pad = 4;
+      const c: Pt[] = [
+        { x: r.left - pad, y: r.top - pad },
+        { x: r.right + pad, y: r.top - pad },
+        { x: r.right + pad, y: r.bottom + pad },
+        { x: r.left - pad, y: r.bottom + pad },
+      ];
+      if (![0, 1, 2, 3].some((k) => inTriangle({ x, y }, aim!, c[k], c[(k + 1) % 4]))) return false;
+      // Only while it closes in; drifting back releases the slip at once.
+      const d = distTo(r, x, y);
+      if (d > aim.d + 2) return false;
+      aim.d = Math.min(aim.d, d);
+      return true;
+    };
+    const anchor = (x: number, y: number) => {
+      const r = slipRect();
+      aim = r ? { x, y, d: distTo(r, x, y) } : null;
+    };
+    const hoverAt = (x: number, y: number) => {
+      clearTimeout(holdTimer);
+      const fr = canvas.getBoundingClientRect();
+      const cx = fr.left + x;
+      const cy = fr.top + y;
+      const i = pickAtCss(x, y, 3);
+      if (i >= 0 && i === hover && card.info) return anchor(cx, cy);
+      if (hover >= 0 && card.info && performance.now() - shownAt >= LINGER_MS && headingForSlip(cx, cy)) {
+        // Resting short of the slip lets it go after a moment.
+        holdTimer = window.setTimeout(() => {
+          aim = null;
+          if (!onSlip && lastPtr) hoverAt(lastPtr.x, lastPtr.y);
+        }, 300);
+        return;
+      }
+      if (i !== dismissed) dismissed = -1;
+      slipSides = trailing();
+      showCard(i === dismissed ? -1 : i, false);
+      slipSides = undefined;
+      shownAt = performance.now();
+      if (i >= 0 && i !== dismissed) anchor(cx, cy);
+      else aim = null;
+    };
+    const dismiss = () => {
+      if (!card.info) return false;
+      dismissed = hover;
+      clearTimeout(holdTimer);
+      aim = null;
+      showCard(-1, false);
+      return true;
+    };
+    cardEl.addEventListener('pointerenter', () => {
+      onSlip = true;
+      clearTimeout(holdTimer);
+    });
+    cardEl.addEventListener('pointerleave', (e) => {
+      onSlip = false;
+      aim = null;
+      // Back over the painting, its own pointermove picks again.
+      if (!(e.relatedTarget instanceof Node && viewport.contains(e.relatedTarget))) showCard(-1, false);
+    });
+    // The slip floats over the painting, so a wheel or trackpad pinch on it still zooms.
+    cardEl.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault();
+        viewport.dispatchEvent(new WheelEvent('wheel', e));
+      },
+      { passive: false },
+    );
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !e.defaultPrevented && !about.open && dismiss()) e.preventDefault();
+    });
+
     attach(viewport, {
       pan(dx, dy) {
         anim = null;
@@ -532,14 +655,34 @@ async function boot(): Promise<void> {
         holdGrip(pinchGrip, clampW(pinchGrip.w / scale), x, y);
         redraw();
       },
-      hover(x, y) {
-        showCard(pickAtCss(x, y, 3), false);
+      hover(x, y, mx, my) {
+        // The first move onto the painting has no previous point here, so it uses the
+        // browser's own movement, which counts from wherever the pointer was.
+        const k = 0.5;
+        trend = lastPtr ? { x: trend.x * k + (x - lastPtr.x) * (1 - k), y: trend.y * k + (y - lastPtr.y) * (1 - k) } : { x: mx, y: my };
+        lastPtr = { x, y };
+        hoverAt(x, y);
       },
-      leave() {
+      leave(to) {
+        lastPtr = null;
+        trend = { x: 0, y: 0 };
+        if (to instanceof Node && cardEl.contains(to)) return;
+        clearTimeout(holdTimer);
+        aim = null;
         showCard(-1, false);
       },
       tap(x, y, kind) {
-        showCard(pickAtCss(x, y, kind === 'touch' ? 14 : 4), true);
+        clearTimeout(holdTimer);
+        dismissed = -1;
+        const i = pickAtCss(x, y, kind === 'touch' ? 14 : 4);
+        if (kind === 'mouse') slipSides = trailing();
+        showCard(i, true);
+        slipSides = undefined;
+        // A click is intent enough: the slip holds for the pointer at once.
+        shownAt = -Infinity;
+        const fr = canvas.getBoundingClientRect();
+        if (i >= 0 && kind === 'mouse') anchor(fr.left + x, fr.top + y);
+        else aim = null;
       },
       key(e) {
         const step = e.shiftKey ? 0.4 : 0.12;
@@ -572,14 +715,17 @@ async function boot(): Promise<void> {
             const cx = stage.cssW / 2;
             const cy = stage.cssH / 2;
             const i = pickAtCss(cx, cy, 24);
-            if (i < 0) status.textContent = 'No character at the centre. Zoom in or move, then try again.';
+            if (i < 0) {
+              status.textContent = NOTHING_AT_CENTRE;
+              notice(NOTHING_AT_CENTRE);
+            }
+            dismissed = -1;
+            aim = null;
             showCard(i, true);
             return true;
           }
           case 'Escape':
-            if (!card.info) return false;
-            showCard(-1, false);
-            return true;
+            return dismiss();
           default:
             return false;
         }
@@ -590,39 +736,34 @@ async function boot(): Promise<void> {
       touched() {
         lastNow = Math.max(lastNow, performance.now() - 16);
       },
-    });
-
-    const noticeEl = $('#notice');
-    let noticeTimer = 0;
-    const notice = (text: string) => {
-      noticeEl.textContent = text;
-      noticeEl.hidden = false;
-      clearTimeout(noticeTimer);
-      noticeTimer = window.setTimeout(() => (noticeEl.hidden = true), 6000);
-    };
+    }, canvas);
 
     const regenerate = $('[data-action=regenerate]');
+    const seedInUrl = () => new URLSearchParams(location.search).get('seed') || DEFAULT_SEED;
     let busy = false;
-    async function newPainting(): Promise<void> {
+    /** Paint `next`: a new painting gets its own history entry; Back and Forward repaint theirs. */
+    async function paint(next: string, fresh: boolean): Promise<void> {
       if (busy) return;
       busy = true;
       regenerate.setAttribute('aria-disabled', 'true');
       regenerate.dataset.busy = 'true';
-      status.textContent = 'Painting a new landscape…';
+      status.textContent = fresh ? 'Painting a new landscape…' : 'Painting this landscape again…';
       showCard(-1, false);
-      seed = randomSeed();
       try {
-        const s = await compose(seed);
-        const url = new URL(location.href);
-        url.searchParams.set('seed', seed);
-        history.replaceState(null, '', url);
+        const s = await compose(next);
+        seed = next;
+        if (fresh) {
+          const url = new URL(location.href);
+          url.searchParams.set('seed', seed);
+          history.pushState(null, '', url);
+        }
         install(s);
         hook.seed = seed;
         hook.glyphs = drawn.length;
         frozen = null;
         anim = null;
         setCam(FULL);
-        status.textContent = 'A new painting is ready.';
+        status.textContent = fresh ? 'A new painting is ready.' : 'The painting is ready.';
       } catch {
         status.textContent = 'The new painting didn’t finish. Try again.';
         notice('The new painting didn’t finish. Try again.');
@@ -632,7 +773,13 @@ async function boot(): Promise<void> {
         delete regenerate.dataset.busy;
         wake();
       }
+      // Back or Forward pressed while it was painting.
+      if (seedInUrl() !== seed && seedInUrl() !== next) void paint(seedInUrl(), false);
     }
+    const newPainting = () => paint(randomSeed(), true);
+    window.addEventListener('popstate', () => {
+      if (seedInUrl() !== seed) void paint(seedInUrl(), false);
+    });
 
     $('#dictionary').innerHTML = dictionaryHtml();
     rail($('.rail'));

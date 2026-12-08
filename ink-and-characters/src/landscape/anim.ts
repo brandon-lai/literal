@@ -4,7 +4,7 @@ import { Anim, type Glyph, type Landmarks } from './types';
 
 /*
  * Every motion is a pure function of the glyph and the time, mirrored line for line
- * by the vertex shader in render/glyphs.ts. Hover picking and the tests use this copy.
+ * by the vertex shader in render/shaders.ts. Hover picking and the tests use this copy.
  */
 
 export interface Pose {

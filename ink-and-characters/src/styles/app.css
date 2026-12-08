@@ -371,6 +371,13 @@ dd {
   color-scheme: light;
   pointer-events: none;
 }
+/* A mouse can rest on the slip to read it (WCAG 1.4.13); a tap-only screen lets it pass. */
+@media (any-hover: hover) {
+  .slip {
+    pointer-events: auto;
+    cursor: auto;
+  }
+}
 .slip[hidden] {
   display: none;
 }
@@ -646,6 +653,8 @@ dd {
   z-index: var(--z-nav);
   display: grid;
   place-content: center;
+  /* A short screen scrolls from the top instead of cutting it off. */
+  place-content: safe center;
   justify-items: center;
   gap: var(--space-xl);
   padding: var(--space-xl) var(--space-lg);

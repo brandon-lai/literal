@@ -9,6 +9,9 @@ interface Reading {
 
 const readings = readingsData.readings as Record<string, Reading>;
 
+export type Side = 'right' | 'left' | 'below' | 'above';
+const SIDES: readonly Side[] = ['right', 'left', 'below', 'above'];
+
 export interface CardInfo {
   char: string;
   part: string;
@@ -50,11 +53,15 @@ export class Card {
 
   /**
    * Show the card for a glyph beside its box on screen (centre and half-size in CSS pixels),
-   * so it never covers the character it names: to the right, else left, below, above.
+   * so it never covers the character it names: on the first side in `prefer` with room,
+   * else below and held inside `bounds`. Returns the side it took.
    */
-  show(info: CardInfo, at: { x: number; y: number; r: number }, bounds: DOMRect): void {
+  show(info: CardInfo, at: { x: number; y: number; r: number }, bounds: DOMRect, prefer: readonly Side[] = SIDES): Side | null {
     const r = readings[info.char];
-    if (!r) return this.hide();
+    if (!r) {
+      this.hide();
+      return null;
+    }
     if (!this.shown || this.shown.char !== info.char || this.shown.part !== info.part) {
       this.glyph.textContent = info.char;
       this.meaning.textContent = r.meaning;
@@ -75,15 +82,17 @@ export class Card {
       l >= bounds.left + m && l + w <= bounds.right - m && t >= bounds.top + m && t + h <= bounds.bottom - m;
     const beside = clampY(at.y - h / 2);
     const across = clampX(at.x - w / 2);
-    const below: [number, number] = [across, at.y + at.r + gap];
-    const spots: [number, number][] = [
-      [at.x + at.r + gap, beside],
-      [at.x - at.r - gap - w, beside],
-      below,
-      [across, at.y - at.r - gap - h],
-    ];
-    const [left, top] = spots.find(fits) ?? [below[0], clampY(below[1])];
+    const spot: Record<Side, [number, number]> = {
+      right: [at.x + at.r + gap, beside],
+      left: [at.x - at.r - gap - w, beside],
+      below: [across, at.y + at.r + gap],
+      above: [across, at.y - at.r - gap - h],
+    };
+    const side = prefer.find((s) => fits(spot[s])) ?? 'below';
+    const [left, top] = fits(spot[side]) ? spot[side] : [spot.below[0], clampY(spot.below[1])];
     this.el.style.translate = `${Math.round(left)}px ${Math.round(top)}px`;
+    this.el.dataset.side = side;
+    return side;
   }
 
   hide(): void {

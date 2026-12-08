@@ -33,6 +33,10 @@ const CELL_SCALE = atlasMeta.cell / atlasMeta.em;
 const SEAL_GLYPH = 0.74;
 
 const layerOf = new Map(atlasMeta.chars.map((c, i) => [c, i] as const));
+// Each cell's exact mean coverage and halos, for the coverage texture's 1x1 mip level.
+const coverMeans = Uint8Array.from(
+  atlasMeta.chars.flatMap((c) => [...atlasMeta.metrics[c as keyof typeof atlasMeta.metrics].mean.map(Math.round), 255]),
+);
 
 export function layer(char: string): number {
   const i = layerOf.get(char);
@@ -59,7 +63,7 @@ export class Renderer {
   private pu: Uniforms;
   private su: Uniforms;
   private vao: WebGLVertexArrayObject;
-  private empty: WebGLVertexArrayObject;
+  private tri: WebGLVertexArrayObject;
   private instances: WebGLBuffer;
   private msdf: WebGLTexture;
   private cover: WebGLTexture;
@@ -76,9 +80,14 @@ export class Renderer {
     this.pu = uniforms(gl, this.paperProg);
     this.su = uniforms(gl, this.sealProg);
     this.msdf = arrayTexture(gl, msdf, atlasMeta.cell, false);
-    this.cover = arrayTexture(gl, cover, atlasMeta.cell, true);
+    this.cover = arrayTexture(gl, cover, atlasMeta.cell, true, coverMeans);
 
-    this.empty = gl.createVertexArray()!;
+    this.tri = gl.createVertexArray()!;
+    gl.bindVertexArray(this.tri);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     this.vao = gl.createVertexArray()!;
     gl.bindVertexArray(this.vao);
     const corners = gl.createBuffer()!;
@@ -126,7 +135,7 @@ export class Renderer {
     // Paper and mount, opaque.
     gl.disable(gl.BLEND);
     gl.useProgram(this.paperProg);
-    gl.bindVertexArray(this.empty);
+    gl.bindVertexArray(this.tri);
     const pu = this.pu;
     gl.uniform2f(pu.uCenter, view.cx, view.cy);
     gl.uniform1f(pu.uScale, view.scale);
@@ -171,7 +180,7 @@ export class Renderer {
     // The seal's border and splash.
     if (frame.seal.alpha > 0) {
       gl.useProgram(this.sealProg);
-      gl.bindVertexArray(this.empty);
+      gl.bindVertexArray(this.tri);
       const su = this.su;
       gl.uniform2f(su.uCenter, view.cx, view.cy);
       gl.uniform1f(su.uScale, view.scale);

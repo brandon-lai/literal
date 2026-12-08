@@ -211,6 +211,8 @@ def main() -> int:
                     round(((CELL + Y0 * SCALE) - ys.min()) / em, 4),
                 ],
                 "iou": round(float(iou), 4),
+                # The cell's exact mean as stored, for the texture's 1x1 mip level (see gl.ts).
+                "mean": [round(float(v), 2) for v in cover_rows[-1].reshape(-1, 3).mean(axis=0)],
             }
 
     out_dir = ROOT / "src/assets/glyphs"

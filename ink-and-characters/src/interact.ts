@@ -6,8 +6,10 @@ export interface Handlers {
   zoom(factor: number, x: number, y: number, animate: boolean): void;
   /** Two fingers: `scale` since the pinch began, about their midpoint; `begin` starts one. */
   pinch(scale: number, x: number, y: number, begin: boolean): void;
-  hover(x: number, y: number): void;
-  leave(): void;
+  /** The mouse moved with no button down; `mx`, `my` is its movement since the last event, anywhere. */
+  hover(x: number, y: number, mx: number, my: number): void;
+  /** The mouse left the painting; `to` is where it went. */
+  leave(to: EventTarget | null): void;
   tap(x: number, y: number, kind: string): void;
   key(e: KeyboardEvent): boolean;
   /** Any input at all, so the loop can wake. */
@@ -16,6 +18,9 @@ export interface Handlers {
 
 const TAP_SLOP = 8;
 const TAP_MS = 450;
+/** Two taps this close in time and place are a double tap, which zooms in like a double click. */
+const DOUBLE_MS = 320;
+const DOUBLE_SLOP = 24;
 
 interface Ptr {
   x: number;
@@ -26,14 +31,20 @@ interface Ptr {
   type: string;
 }
 
-export function attach(el: HTMLElement, h: Handlers): void {
+/**
+ * `el` receives the events; positions are measured from `frame`, the drawn painting, which
+ * the reel frame centres inside a larger `el`.
+ */
+export function attach(el: HTMLElement, h: Handlers, frame: Element = el): void {
   const ptrs = new Map<number, Ptr>();
   let dragging = false;
   let pinchDist = 0;
   let multi = false;
+  let lastTap: { x: number; y: number; t: number } | null = null;
+  let doubledAt = -Infinity;
 
   const local = (e: { clientX: number; clientY: number }) => {
-    const r = el.getBoundingClientRect();
+    const r = frame.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
   const pinchState = () => {
@@ -66,7 +77,7 @@ export function attach(el: HTMLElement, h: Handlers): void {
     const p = local(e);
     const ptr = ptrs.get(e.pointerId);
     if (!ptr) {
-      if (e.pointerType === 'mouse' && e.buttons === 0) h.hover(p.x, p.y);
+      if (e.pointerType === 'mouse' && e.buttons === 0) h.hover(p.x, p.y, e.movementX || 0, e.movementY || 0);
       return;
     }
     h.touched();
@@ -92,7 +103,18 @@ export function attach(el: HTMLElement, h: Handlers): void {
     const ptr = ptrs.get(e.pointerId);
     if (!ptr) return;
     ptrs.delete(e.pointerId);
-    if (!cancelled && !dragging && !multi && e.timeStamp - ptr.t0 < TAP_MS) h.tap(ptr.x, ptr.y, ptr.type);
+    if (!cancelled && !dragging && !multi && e.timeStamp - ptr.t0 < TAP_MS) {
+      const prev = lastTap;
+      if (ptr.type === 'touch' && prev && e.timeStamp - prev.t < DOUBLE_MS && Math.hypot(ptr.x - prev.x, ptr.y - prev.y) < DOUBLE_SLOP) {
+        // Touch has no reliable dblclick; this is the one-finger way to zoom to a place.
+        lastTap = null;
+        doubledAt = e.timeStamp;
+        h.zoom(2, ptr.x, ptr.y, true);
+      } else {
+        lastTap = ptr.type === 'touch' ? { x: ptr.x, y: ptr.y, t: e.timeStamp } : null;
+        h.tap(ptr.x, ptr.y, ptr.type);
+      }
+    }
     if (ptrs.size === 2) beginPinch();
     if (ptrs.size === 1) {
       // One finger left after a pinch: keep panning from where it is.
@@ -110,7 +132,7 @@ export function attach(el: HTMLElement, h: Handlers): void {
   el.addEventListener('pointerup', (e) => end(e, false));
   el.addEventListener('pointercancel', (e) => end(e, true));
   el.addEventListener('pointerleave', (e) => {
-    if (e.pointerType === 'mouse' && !ptrs.has(e.pointerId)) h.leave();
+    if (e.pointerType === 'mouse' && !ptrs.has(e.pointerId)) h.leave(e.relatedTarget);
   });
 
   el.addEventListener(
@@ -130,6 +152,8 @@ export function attach(el: HTMLElement, h: Handlers): void {
   );
 
   el.addEventListener('dblclick', (e) => {
+    // A browser that does turn a double tap into dblclick has already been handled above.
+    if (e.timeStamp - doubledAt < 800) return;
     const p = local(e);
     h.zoom(e.shiftKey ? 0.5 : 2, p.x, p.y, true);
   });
