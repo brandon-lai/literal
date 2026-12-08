@@ -53,7 +53,7 @@ The slip shows the character, its meaning, its pinyin and jyutping, and the part
 | --- | --- |
 | 0–3 s | Blank paper. The ink blooms in back to front: the far ranges first, then the peak, the water and the foreground, each layer brushed top to bottom. |
 | 3–8 s | The full painting. Mist drifts sideways, the river shimmers through 水 波 流, and the falls stream. |
-| 8–12.5 s | One slow, continuous zoom into the main peak, until a single 山 fills 80% of the frame's width. |
+| 8–12.5 s | One slow, continuous zoom into the main peak, until a single 山 fills the frame: its character box spans 80% of the frame's width, and its ink about 58%. |
 | 12.5–14 s | A 1.5-second hold on 山. 13 s is the suggested cover. |
 | 14–17 s | Across to the top of the falls and down the streaming 瀑 to the river. |
 | 17–18 s | Settles on the boat: 舟 with 人 aboard. |
@@ -154,17 +154,18 @@ The unit tests ([`tests/`](tests/)) compose 24 seeds and check that:
 | `tone` | The same patch holds its tone from full view to 64×: within 8% overall and 4% per step. |
 | `grid` | The same spot at 1×, 4× and 16×. |
 | `seeds` | The full view on a 390-pixel phone, then three paintings made by tapping New painting. `SEEDS=a,b,c,d` paints those seeds instead. |
-| `input` | Drag, wheel, double-click, hover, the slip, Escape, the keyboard, the toolbar, About, pause, New painting with Back and Forward, and on a touch phone tap, pinch, double-tap and one-finger pan. |
+| `input` | Drag, wheel, double-click, hover, the slip, Escape, the keyboard, the toolbar, About, pause, New painting with Back and Forward (and Back pressed while one is still being painted), and on a touch phone tap, pinch, double-tap and one-finger pan. |
+| `layout` | At 320 pixels wide and with 20, 24 and 32 px default text: About never scrolls sideways or cuts a line off, the dictionary scrolls in its own box and by keyboard, and the label above the painting is whole and clear of it. |
 | `network` | Every request stays on the page's own origin. |
 
-Results on the final build:
+Results on the final build. Every check except `fps` was run again on the live site, and all passed:
 
 | PRD criterion | Result |
 | --- | --- |
-| Reads as an ink painting, not text, on a phone | Four fresh reviewers were each shown one seed's full view at 390 pixels wide and asked only "What is this?". All four called it a Chinese shan shui ink landscape drawn with tiny characters instead of brushstrokes. |
+| Reads as an ink painting, not text, on a phone | On the live site, four fresh reviewers were each shown one full view at 390 pixels wide, the default seed and three made with New painting, and asked only "What is this?". Each answered first that it was a Chinese shan shui (mountain-and-water) landscape, and each noticed it was drawn with tiny Chinese characters. One began: "It's a tall, phone-sized Chinese ink-wash landscape painting (*shanshui*). It looks like it was drawn with thousands of tiny Chinese characters instead of brushstrokes." |
 | Every glyph crisp at maximum zoom and in its row | 22 parts captured at 64×, all crisp. The row test passes on 24 seeds. |
 | No visible grid | The structure-factor test above, and captures at three zoom levels. |
-| Record mode identical on every run | 13 times match across two launches, and a cold `?t=9` load matches. |
+| Record mode identical on every run | 13 times match across two launches, and a cold `?t=9` load matches. The live site gives the same hashes as the local build. |
 | 60 fps at 1080×1920 during the zoom | 1,201 frames in 20 s: median 16.7 ms, p95 16.7 ms, worst 16.8 ms, no dropped frames. Timed on battery with Low Power Mode off; an earlier build timed on mains power gave the same figures. |
 
 ## Tested

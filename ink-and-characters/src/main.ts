@@ -153,20 +153,40 @@ async function boot(): Promise<void> {
     const bh = Math.round(stage.cssH * dpr);
     if (canvas.width !== bw) canvas.width = bw;
     if (canvas.height !== bh) canvas.height = bh;
-    if (!RECORD) placeLabel();
+    if (!RECORD) placeLabel(safe.t);
   }
 
   /** Where the painting sits at full view, for the wall label to hang beside or above it. */
-  function placeLabel(): void {
-    const w = fitCss();
-    const h = w * H;
-    const left = (stage.cssW - w) / 2;
-    const top = (stage.cssH - h) / 2;
-    root.style.setProperty('--art-l', `${left.toFixed(1)}px`);
-    root.style.setProperty('--art-r', `${(left + w).toFixed(1)}px`);
-    root.style.setProperty('--art-t', `${top.toFixed(1)}px`);
-    root.style.setProperty('--art-b', `${top.toFixed(1)}px`);
+  function placeLabel(safeTop: number): void {
+    const art = () => {
+      const w = fitCss();
+      const left = (stage.cssW - w) / 2;
+      const top = (stage.cssH - w * H) / 2;
+      root.style.setProperty('--art-l', `${left.toFixed(1)}px`);
+      root.style.setProperty('--art-r', `${(left + w).toFixed(1)}px`);
+      root.style.setProperty('--art-t', `${top.toFixed(1)}px`);
+      root.style.setProperty('--art-b', `${top.toFixed(1)}px`);
+      return { left, top };
+    };
+    let { left, top } = art();
     root.dataset.label = left >= 320 ? 'side' : 'top';
+    if (left >= 320) return;
+    // Above the painting, the label has the top margin to itself. A larger default text
+    // size can make it taller than that, so the margins grow and the painting gives up
+    // the room. Each step can narrow the label and wrap it again, hence the few rounds.
+    for (let i = 0; i < 4; i++) {
+      const need = topLabelHeight() + safeTop + 4;
+      if (need <= top + 0.5) break;
+      stage.my = need;
+      ({ top } = art());
+    }
+  }
+
+  /** From the top of the label's title to the bottom of its last line, as shown above the painting. */
+  function topLabelHeight(): number {
+    const shown = [...$('.wall-label').children].filter((e) => e.getClientRects().length > 0);
+    if (!shown.length) return 0;
+    return shown[shown.length - 1].getBoundingClientRect().bottom - shown[0].getBoundingClientRect().top;
   }
 
   function safeInsets(): { t: number; r: number; b: number; l: number } {
@@ -344,7 +364,7 @@ async function boot(): Promise<void> {
 
   // ------------------------------------------------------------------ resize, visibility, context
   measure();
-  new ResizeObserver(() => {
+  function relayout(): void {
     // A page that is hidden or collapsed for a moment (a minimised window, a full-page
     // capture) measures a pixel or less. Clamping the camera to that would throw it back
     // to the centre for good, so wait for a real size.
@@ -353,7 +373,10 @@ async function boot(): Promise<void> {
     if (scene) seq = buildSequence(scene.landmarks, shortSide());
     setCam(cam);
     draw(performance.now());
-  }).observe(REEL ? document.body : viewport);
+  }
+  new ResizeObserver(relayout).observe(REEL ? document.body : viewport);
+  // The label's title is set in the web font, and its height can change once that arrives.
+  if (!RECORD) document.fonts.addEventListener('loadingdone', relayout);
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
@@ -745,25 +768,32 @@ async function boot(): Promise<void> {
     async function paint(next: string, fresh: boolean): Promise<void> {
       if (busy) return;
       busy = true;
+      const from = location.search;
+      let overtaken = false;
       regenerate.setAttribute('aria-disabled', 'true');
       regenerate.dataset.busy = 'true';
       status.textContent = fresh ? 'Painting a new landscape…' : 'Painting this landscape again…';
       showCard(-1, false);
       try {
         const s = await compose(next);
-        seed = next;
-        if (fresh) {
-          const url = new URL(location.href);
-          url.searchParams.set('seed', seed);
-          history.pushState(null, '', url);
+        // Back or Forward pressed while it was painting wins: this painting is dropped
+        // and the one the address now names is painted instead.
+        overtaken = location.search !== from;
+        if (!overtaken) {
+          seed = next;
+          if (fresh) {
+            const url = new URL(location.href);
+            url.searchParams.set('seed', seed);
+            history.pushState(null, '', url);
+          }
+          install(s);
+          hook.seed = seed;
+          hook.glyphs = drawn.length;
+          frozen = null;
+          anim = null;
+          setCam(FULL);
+          status.textContent = fresh ? 'A new painting is ready.' : 'The painting is ready.';
         }
-        install(s);
-        hook.seed = seed;
-        hook.glyphs = drawn.length;
-        frozen = null;
-        anim = null;
-        setCam(FULL);
-        status.textContent = fresh ? 'A new painting is ready.' : 'The painting is ready.';
       } catch {
         status.textContent = 'The new painting didn’t finish. Try again.';
         notice('The new painting didn’t finish. Try again.');
@@ -773,15 +803,25 @@ async function boot(): Promise<void> {
         delete regenerate.dataset.busy;
         wake();
       }
-      // Back or Forward pressed while it was painting.
-      if (seedInUrl() !== seed && seedInUrl() !== next) void paint(seedInUrl(), false);
+      // The address names another painting now. After a failure, don't retry the same seed.
+      if (seedInUrl() !== seed && (overtaken || seedInUrl() !== next)) void paint(seedInUrl(), false);
+      else if (overtaken) status.textContent = '';
     }
     const newPainting = () => paint(randomSeed(), true);
     window.addEventListener('popstate', () => {
       if (seedInUrl() !== seed) void paint(seedInUrl(), false);
     });
 
-    $('#dictionary').innerHTML = dictionaryHtml();
+    const dict = $('#dictionary');
+    dict.innerHTML = dictionaryHtml();
+    // When large text or a narrow screen makes the table scroll sideways, it joins the tab
+    // order so the arrow keys can scroll it too.
+    const scrollable = new ResizeObserver(() => {
+      if (dict.scrollWidth > dict.clientWidth + 1) dict.tabIndex = 0;
+      else dict.removeAttribute('tabindex');
+    });
+    scrollable.observe(dict);
+    scrollable.observe(dict.firstElementChild!);
     rail($('.rail'));
     document.addEventListener('click', (e) => {
       const btn = (e.target as Element).closest<HTMLElement>('[data-action]');

@@ -228,9 +228,10 @@ surround colour (`src/render/palette.ts`) mirrors `--wall`.
 Measured pairs (WCAG 2.x, computed from the tokens with culori and re-measured in the
 browser with `contrast.mjs`): text on card stock 17.6:1, light text on the wall 14.6:1 and
 on the rail 12.0:1, muted wall text 7.7:1 on the rail, muted text on card stock 6.3:1,
-cinnabar focus on the wall 7.2:1 and on a hovered tool 4.5:1, cinnabar-600 focus and links
-on paper 6.8:1. **Lowest text pair: muted text on the table rule, 4.83:1.** Disabled tools
-drop to `--tool-disabled`, which is deliberately below 3:1 and is paired with `aria-disabled`.
+cinnabar focus on the wall 7.2:1 and on a hovered tool 4.5:1, cinnabar-600 links and focus
+on card stock 7.5:1, and the focus band over the painting's paper 6.8:1. **Lowest text
+pair: muted text on the table rule, 4.83:1.** Disabled tools drop to `--tool-disabled`,
+which is deliberately below 3:1 and is paired with `aria-disabled`.
 
 ## Type
 
@@ -250,7 +251,10 @@ and below on phones, plus the device's safe-area insets. The rail sits centred i
 bottom margin. Where the wall beside the scroll is wide enough (320 px or more), the wall
 label hangs to the right of it with its foot level with the scroll's bottom edge, the way
 a museum hangs one; otherwise it sits in the top margin and shortens to the title and one
-line. Zooming in is stepping close, so the label fades away and the rail floats over the
+line. A larger default text size can make it taller than the margin; then the top and
+bottom margins grow to hold it, and the painting gives up the room. In About, the dictionary
+table scrolls sideways in its own box when it can't fit, and only then joins the tab
+order. Zooming in is stepping close, so the label fades away and the rail floats over the
 paper on its own plate. The one thing allowed over the painting at full view is the notice
 line above the rail, which says why an action did nothing and leaves after 6 s; the status
 region says the same to a screen reader.

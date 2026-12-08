@@ -162,7 +162,7 @@ dd {
   top: 0;
   left: max(var(--space-lg), var(--art-l, 0px));
   right: var(--space-lg);
-  height: var(--art-t, 68px);
+  min-height: var(--art-t, 68px);
   padding-top: env(safe-area-inset-top, 0px);
   align-content: center;
   gap: 2px;
@@ -492,6 +492,8 @@ dd {
 }
 .sheet-body {
   display: grid;
+  /* One column no wider than the sheet; the dictionary scrolls inside its own box. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-md);
   padding: var(--space-2xl);
 }
@@ -503,8 +505,11 @@ dd {
   margin-bottom: var(--space-xs);
 }
 .sheet h2 {
-  font: 400 var(--text-sheet-title) / 1.15 var(--font-brush);
+  min-width: 0;
+  /* Large default text on a narrow screen: the title stops growing before a word outgrows the sheet. */
+  font: 400 min(var(--text-sheet-title), 12vw) / 1.15 var(--font-brush);
   text-wrap: balance;
+  overflow-wrap: break-word;
 }
 .sheet h3 {
   margin-top: var(--space-xl);
@@ -615,6 +620,7 @@ dd {
 /* The dictionary: one header row per element, then its characters. */
 .dict-wrap {
   margin-top: var(--space-xs);
+  overflow-x: auto;
 }
 .dict {
   width: 100%;

@@ -24,8 +24,11 @@
 //   seeds    the full view on a 390 px phone, then three new paintings made by
 //            tapping New painting (SEEDS=a,b,c,d paints those seeds by URL instead)
 //   input    drag, wheel, double-click, hover, the keyboard, the control rail,
-//            About, motion, New painting, and on a touch phone tap, pinch and
-//            one-finger pan, all sent as real input events
+//            About, motion, New painting (and Back while one is composing), and on
+//            a touch phone tap, pinch and one-finger pan, all sent as real input events
+//   layout   at 320 px and with 20, 24 and 32 px default text: the About sheet never
+//            scrolls sideways, the dictionary scrolls in its own box and by keyboard,
+//            and the label above the painting is whole and clear of it
 //   network  every request in a session; fails on anything off the origin
 //   all      every check above
 //
@@ -908,6 +911,26 @@ async function input() {
     for (let i = 0; i < 100 && (await b.eval('__ink.seed')) !== s1[0]; i++) await sleep(100);
     const fwd = await b.eval(`[__ink.seed, new URL(location.href).searchParams.get('seed')]`);
     check('regenerate: Back returns to the painting before, Forward to the new one', back[0] === s0[0] && back[1] === s0[0] && fwd[0] === s1[0] && fwd[1] === s1[0], `Back ${back[0]} (URL ${back[1]}), Forward ${fwd[0]} (URL ${fwd[1]})`);
+    // Back pressed while another new painting is still being composed: Back wins, and
+    // the painting it left stays one step Forward.
+    await b.mouse('mouseMoved', nb.x, nb.y);
+    await b.mouse('mousePressed', nb.x, nb.y, { button: 'left', buttons: 1, clickCount: 1 });
+    await b.mouse('mouseReleased', nb.x, nb.y, { button: 'left', clickCount: 1 });
+    const busy = `document.querySelector('[data-action=regenerate]').dataset.busy === 'true'`;
+    let composing = false;
+    for (let i = 0; i < 100 && !composing; i++) composing = await b.eval(busy);
+    await go(-1);
+    const backDuring = composing && (await b.eval(busy));
+    for (let i = 0; i < 100; i++) {
+      const [s, u, still] = await b.eval(`[__ink.seed, new URL(location.href).searchParams.get('seed'), ${busy}]`);
+      if (!still && s === u) break;
+      await sleep(100);
+    }
+    await sleep(300);
+    const raced = await b.eval(`[__ink.seed, new URL(location.href).searchParams.get('seed')]`);
+    const hist = await b.send('Page.getNavigationHistory');
+    const ahead = new URL(hist.entries[hist.currentIndex + 1]?.url ?? 'about:blank').searchParams.get('seed');
+    check('regenerate: Back while a new painting is composing wins', backDuring && raced[0] === s0[0] && raced[1] === s0[0] && ahead === s1[0], `Back pressed ${backDuring ? 'while composing' : 'too late to test'}; shows ${raced[0]} (URL ${raced[1]}), Forward is ${ahead}`);
   } finally {
     await b.close();
   }
@@ -1029,6 +1052,78 @@ async function reelInput() {
   }
 }
 
+// ------------------------------------------------------------------ layout
+
+// WCAG 1.4.10 and 1.4.4. At 320 px wide and with a larger default text size, the About
+// sheet never scrolls sideways or cuts a line off: the dictionary scrolls in its own box,
+// and joins the tab order when it does. The label above the painting is never cut off
+// at the top or drawn over the painting.
+async function layout() {
+  const dir = join(OUT, 'layout');
+  mkdirSync(dir, { recursive: true });
+  const LABEL = `(() => {
+    const r = document.documentElement, l = document.querySelector('.wall-label');
+    const shown = [...l.children].filter((e) => e.getClientRects().length > 0);
+    const top = Math.min(...shown.map((e) => e.getBoundingClientRect().top));
+    const bottom = Math.max(...shown.map((e) => e.getBoundingClientRect().bottom));
+    const artT = parseFloat(getComputedStyle(r).getPropertyValue('--art-t'));
+    return { mode: r.dataset.label, top, bottom, artT };
+  })()`;
+  const SHEET = `(() => {
+    const s = document.querySelector('#about'), body = s.querySelector('.sheet-body'), wrap = s.querySelector('.dict-wrap');
+    const right = s.getBoundingClientRect().left + s.clientLeft + s.clientWidth;
+    const cut = [...body.querySelectorAll('h2, h3, p, li')].filter((e) => e.getBoundingClientRect().right > right + 0.5);
+    return { open: s.open, w: s.clientWidth, sw: s.scrollWidth, left: s.scrollLeft, wrapW: wrap.clientWidth, wrapSw: wrap.scrollWidth,
+      tab: wrap.getAttribute('tabindex'), page: document.documentElement.scrollWidth - innerWidth, cut: cut.map((e) => e.textContent.slice(0, 20)) };
+  })()`;
+  const cases = [
+    [320, 568, 16],
+    [320, 568, 20],
+    [390, 844, 24],
+    [390, 844, 32],
+    [768, 1024, 32],
+    [1440, 900, 32],
+  ];
+  for (const [w, h, px] of cases) {
+    const name = `${w}×${h}, ${px} px text`;
+    const b = await launch({ width: w, height: h, dpr: 1 });
+    try {
+      await b.send('Page.setFontSizes', { fontSizes: { standard: px } });
+      await b.goto(url('?seed=heron'));
+      await sleep(800);
+      await b.shot(join(dir, `${w}x${h}-${px}px.png`));
+      const l = await b.eval(LABEL);
+      const clear = l.mode === 'top' ? l.artT - l.bottom : Infinity;
+      check(`layout ${name}: the label is whole${l.mode === 'top' ? ' and clear of the painting' : ''}`, l.top >= 0 && l.bottom <= h && clear >= 0, `${l.mode}, label ${l.top.toFixed(1)}–${l.bottom.toFixed(1)} px${l.mode === 'top' ? `, painting from ${l.artT.toFixed(1)} px` : ''}`);
+
+      const at = await b.eval(`(() => { const r = document.querySelector('[data-action=about]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+      await b.mouse('mouseMoved', at[0], at[1]);
+      await b.mouse('mousePressed', at[0], at[1], { button: 'left', buttons: 1, clickCount: 1 });
+      await b.mouse('mouseReleased', at[0], at[1], { button: 'left', clickCount: 1 });
+      await sleep(700);
+      const s = await b.eval(SHEET);
+      check(`layout ${name}: About never scrolls sideways and cuts no line off`, s.open && s.sw <= s.w && s.left === 0 && s.page <= 0 && s.cut.length === 0, `sheet ${s.w} px, content ${s.sw} px, scrolled ${s.left} px${s.cut.length ? `; cut off: ${s.cut.join(' | ')}` : ''}`);
+      if (s.wrapSw > s.wrapW) {
+        // The dictionary is wider than the sheet: Tab reaches it and the arrow keys scroll it.
+        await b.eval(`document.querySelector('#dictionary').scrollIntoView({ block: 'center' })`);
+        await b.eval(`document.querySelector('#about .sheet-x').focus()`);
+        await b.key('Tab');
+        const focused = await b.eval(`document.activeElement.id`);
+        for (let i = 0; i < 4; i++) await b.key('ArrowRight');
+        await sleep(300);
+        const scrolled = await b.eval(`document.querySelector('#dictionary').scrollLeft`);
+        await b.shot(join(dir, `${w}x${h}-${px}px-about.png`));
+        check(`layout ${name}: the dictionary scrolls in its own box, by keyboard too`, s.tab === '0' && focused === 'dictionary' && scrolled > 0, `table ${s.wrapSw} px in ${s.wrapW} px; Tab from the close button reaches ${focused || 'nothing'}; arrows scrolled it ${scrolled} px`);
+      } else {
+        await b.shot(join(dir, `${w}x${h}-${px}px-about.png`));
+        check(`layout ${name}: a dictionary that fits stays out of the tab order`, s.tab === null, `table ${s.wrapSw} px in ${s.wrapW} px`);
+      }
+    } finally {
+      await b.close();
+    }
+  }
+}
+
 async function network() {
   const seen = [];
   const b = await launch({ width: 1440, height: 900, dpr: 2, net: seen });
@@ -1059,7 +1154,7 @@ async function network() {
 
 // ------------------------------------------------------------------ run
 
-const CHECKS = { hashes, fps, reel, frames, zoom, tone, grid, seeds, input, network };
+const CHECKS = { hashes, fps, reel, frames, zoom, tone, grid, seeds, input, layout, network };
 mkdirSync(OUT, { recursive: true });
 const run = CHECK === 'all' ? Object.keys(CHECKS) : CHECK.split(',');
 for (const name of run) {
