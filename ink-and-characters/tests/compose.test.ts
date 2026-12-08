@@ -52,21 +52,21 @@ describe.each(SEEDS)('seed %s', (seed) => {
   test('every glyph matches its region and its element’s dictionary row', () => {
     const s = scene(seed);
     const inAtlas = new Set(atlas.chars);
+    const faults: string[] = [];
     for (const g of s.glyphs) {
       const allowed = REGION[g.part];
-      expect(allowed, `unknown part ${g.part}`).toBeDefined();
-      expect(allowed).toContain(g.element);
+      if (!allowed) throw new Error(`unknown part ${g.part}`);
+      if (!allowed.includes(g.element)) faults.push(`${g.part} draws from ${g.element}`);
       const row = ROW.get(g.element)!;
       for (const t of TIMES) {
         const ch = charAt(g, t);
         if (!row.has(ch)) throw new Error(`${g.part}/${g.element} shows ${ch} at ${t}s, outside ${[...row].join('')}`);
         if (!inAtlas.has(ch)) throw new Error(`${ch} is not in the atlas`);
       }
-      expect(Number.isFinite(g.x + g.y + g.size + g.rot + g.tone + g.birth + g.bleed)).toBe(true);
-      expect(g.size).toBeGreaterThan(0);
-      expect(g.tone).toBeGreaterThanOrEqual(0);
-      expect(g.tone).toBeLessThanOrEqual(1);
+      if (!Number.isFinite(g.x + g.y + g.size + g.rot + g.tone + g.birth + g.bleed)) faults.push(`${g.part} ${g.char} has a non-finite field`);
+      if (!(g.size > 0) || !(g.tone >= 0 && g.tone <= 1)) faults.push(`${g.part} ${g.char} size ${g.size} tone ${g.tone}`);
     }
+    expect(faults.slice(0, 5)).toEqual([]);
     expect(ROW.get('seal')!.has('賴')).toBe(true);
   });
 
@@ -74,19 +74,23 @@ describe.each(SEEDS)('seed %s', (seed) => {
     const s = scene(seed);
     const shimmering = s.glyphs.filter((g) => g.anim === Anim.Shimmer);
     expect(shimmering.length).toBeGreaterThan(50);
+    // Collect the faults and assert once: a hundred thousand glyphs times 41 instants is
+    // too many expect() calls to make one by one.
     const seen = new Set<string>();
+    const faults: string[] = [];
     for (const g of s.glyphs) {
       if (g.anim !== Anim.Shimmer) {
-        for (const t of TIMES) expect(charAt(g, t)).toBe(g.char);
+        for (const t of TIMES) if (charAt(g, t) !== g.char) faults.push(`${g.part} ${g.char} changes at ${t}s`);
         continue;
       }
-      expect(g.element).toBe('river');
+      if (g.element !== 'river') faults.push(`${g.part}/${g.element} shimmers`);
       for (const t of TIMES) {
         const ch = charAt(g, t);
-        expect(SHIMMER.has(ch)).toBe(true);
+        if (!SHIMMER.has(ch)) faults.push(`river shows ${ch} at ${t}s`);
         seen.add(ch);
       }
     }
+    expect(faults.slice(0, 5)).toEqual([]);
     expect([...seen].sort()).toEqual([...SHIMMER].sort());
   });
 

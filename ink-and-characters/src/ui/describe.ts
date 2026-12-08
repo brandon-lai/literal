@@ -40,7 +40,7 @@ export function describeHtml(scene: Scene): string {
   const n = scene.glyphs.length + 1;
   const ins = dictionary.inscription;
   return [
-    `A tall ink landscape in the shan shui tradition, drawn with ${n.toLocaleString('en-US')} Chinese characters and nothing else.`,
+    `A tall ink landscape in the shan shui tradition. Every line in it is drawn in small Chinese characters, ${n.toLocaleString('en-US')} of them, over soft washes.`,
     `A main peak of ${row('mountain')} rises in the upper middle, darker than the paler ranges of the same characters behind it.`,
     `A waterfall of ${row('waterfall')} drops from the peak into a river of ${row('river')} that winds toward the foreground,`,
     `past rocks of ${row('cliff')} where pines of ${row('pine')} cling, dotted with moss of ${row('moss')}.`,

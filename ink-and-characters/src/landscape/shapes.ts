@@ -1,6 +1,6 @@
 import type { Painter, Stroke } from './brush';
 import { type P } from './geom';
-import { clamp } from './noise';
+import { clamp, smoothstep } from './noise';
 import type { Rng } from './rng';
 import type { ElementId } from './types';
 import type { ValueNoise } from './vnoise';
@@ -179,7 +179,9 @@ export const flanks = (lo = 0, hi = 1 / 3) => (rng: Rng) =>
 
 /**
  * Texture strokes, after texture(): pieces of contour lines interpolated between the
- * nested layers, nervous on the outer layers and calmer inside.
+ * nested layers, nervous on the outer layers and calmer inside. Each stroke takes its
+ * own place between the layers, so they bunch and part as a brush's do rather than
+ * stepping down the form at even intervals like the teeth of a comb.
  */
 export function texture(vn: ValueNoise, rng: Rng, layers: P[][], o: TexOpts): { path: P[]; layer: number; mid: number }[] {
   const nl = layers.length;
@@ -190,10 +192,10 @@ export function texture(vn: ValueNoise, rng: Rng, layers: P[][], o: TexOpts): { 
   const out: { path: P[]; layer: number; mid: number }[] = [];
   for (let i = 0; i < o.n; i++) {
     const mid = Math.floor(dis(rng) * N);
-    const hlen = Math.floor(rng.next() * N * len);
+    const hlen = Math.floor((0.25 + 0.75 * rng.next()) * N * len);
     const start = clamp(mid - hlen, 0, N);
     const end = clamp(mid + hlen, 0, N);
-    const layer = (i / o.n) * (nl - 1);
+    const layer = rng.next() * (nl - 1);
     const lo = Math.floor(layer);
     const hi = Math.min(nl - 1, Math.ceil(layer));
     const p = layer - lo;
@@ -264,18 +266,32 @@ export function paintMount(p: Painter, rng: Rng, m: Mount, form: Form, st: Mount
     element: st.element, part: st.part, depth: st.depth, chars: st.chars, keep: st.keep, blur: st.blur,
     size: st.line.size, tone: st.line.tone,
   };
-  p.stroke(m.layers[0], { ...base, width: st.line.width, noi: 1, pressMin: 0.75, taper: (t) => 0.35 + 0.65 * Math.sin(Math.PI * t) }, rng);
+  // The outline is one line whose outer edge follows the silhouette while its weight
+  // swells and thins in long waves, lighter down the lit left flank than the right.
+  const lit = (t: number) => 0.62 + 0.38 * smoothstep(0.25, 0.7, t);
+  p.stroke(m.layers[0], {
+    ...base, size: st.line.size * 0.7, width: st.line.width * 0.75, align: 0, noi: 0.85, wave: 26, pressMin: 0.6, dry: 0.06,
+    taper: (t) => lit(t) * (0.45 + 0.55 * Math.sqrt(Math.sin(Math.PI * t))),
+  }, rng);
   if (st.foot) {
     for (const f of feet(p.noise, rng, m.layers, st.foot.scale)) {
       p.stroke(f, { ...base, size: st.foot.size, tone: st.foot.tone * rng.range(0.7, 1.1), owner: undefined }, rng);
     }
   }
+  // Texture strokes in fine characters, so each reads as an unbroken hairline that
+  // swells to two or three rows in the middle of the heavier strokes and lifts to a
+  // point at both ends; more of the heavy ones fall on the shadowed right.
   const strokes = texture(p.noise, rng, m.layers, st.tex);
+  const ts = st.tex.size * 0.62;
   for (const t of strokes) {
-    const tone = rng.range(st.tex.tone[0], st.tex.tone[1]);
-    p.stroke(t.path, { ...base, size: st.tex.size, tone, owner: form.id, dry: 0.15 }, rng);
+    const heavy = rng.chance(t.mid > 0.5 ? 0.42 : 0.18);
+    const tone = Math.min(1, rng.range(st.tex.tone[0], st.tex.tone[1]) * (heavy ? 1.12 : 1));
+    p.stroke(t.path, {
+      ...base, size: ts, tone, owner: form.id, dry: 0.1, pressMin: 0.45, noi: 0.5, wave: 18, width: heavy ? ts * 2.2 : undefined,
+    }, rng);
+    // The shading under them is broad and thin, a tone rather than a streak.
     if (st.shade && t.layer <= (st.shade.maxLayer ?? Infinity) && rng.chance(st.shade.share * (t.mid > 0.5 ? 1.5 : 0.6))) {
-      p.wash(t.path, Ch.Ink, st.shade.amount * rng.range(0.6, 1.2), st.shade.radius, st.depth, form.id);
+      p.wash(t.path, Ch.Ink, st.shade.amount * 0.55 * rng.range(0.6, 1.2), st.shade.radius * 1.8, st.depth, form.id);
     }
   }
 }

@@ -475,7 +475,8 @@ async function stills() {
       [`heron-mid-${pal}`, `palette=${pal}`, 10.5],
       [`heron-shan-${pal}`, `palette=${pal}`, 13],
     ];
-    for (const [name, query, t] of shots) {
+    const only = process.env.ONLY?.split(',');
+    for (const [name, query, t] of shots.filter(([n]) => !only || only.includes(n))) {
       await b.goto(url(`?frame=reel&record=1&${query}`));
       const info = await b.eval(`({ glyphs: __ink.scene().glyphs.length, hash: __ink.renderAt(${t}) })`);
       await b.shot(join(dir, `${name}.png`));

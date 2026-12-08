@@ -289,6 +289,8 @@ async function boot(): Promise<void> {
     root.dataset.seed = s.seed;
     const count = document.querySelector('[data-count]');
     if (count) count.textContent = (s.glyphs.length + 1).toLocaleString('en-US');
+    const medium = document.querySelector('[data-medium]');
+    if (medium) medium.textContent = WASH_ON ? WASHES[WASH].medium : WASHES.a.medium;
   }
 
   /** Ease to a camera over ~260 ms; zooms keep `anchor` (a world point) fixed on screen. */

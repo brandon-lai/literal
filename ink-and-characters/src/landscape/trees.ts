@@ -4,7 +4,7 @@ import { clamp } from './noise';
 import type { Rng } from './rng';
 import { weighted } from './rows';
 import type { ValueNoise } from './vnoise';
-import type { Fill, World } from './world';
+import { Ch, type Fill, type World } from './world';
 
 /*
  * Trees, after shan-shui-inf's tree01, tree02 and tree04 (MIT, © 2018 Lingdong Huang):
@@ -91,6 +91,8 @@ export interface Pine {
   limbs: Limb[];
   twigs: P[][];
   tufts: Tuft[];
+  /** Form ids of the trunk and then each limb, once registered. */
+  ids: number[];
 }
 
 /** A twig, after twig(): a curve that ends in a fan of five needle tufts, branching once or twice. */
@@ -133,7 +135,7 @@ export function growPine(vn: ValueNoise, rng: Rng, root: P, hei: number, depth: 
   const wid = hei * 0.022;
   const n0 = rng.next() * 100;
   const trunk = limb(vn, rng, root, hei, wid, -Math.PI / 2 + lean, n0);
-  const pine: Pine = { depth, hei, trunk, limbs: [], twigs: [], tufts: [] };
+  const pine: Pine = { depth, hei, trunk, limbs: [], twigs: [], tufts: [], ids: [] };
   const outline = [...trunk.left, ...[...trunk.right].reverse()];
   const n = outline.length;
   const k = hei / 0.3;
@@ -169,10 +171,10 @@ const limbPoly = (l: Limb): P[] => [...l.left, ...[...l.right].reverse()];
 
 /** Register the pine's trunk, limbs and needle tufts as forms, so they hide what is behind them. */
 export function registerPine(world: World, pine: Pine, name: string): void {
-  const bark: Fill = { top: pine.trunk.spine[pine.trunk.spine.length - 1][1], bottom: pine.trunk.spine[0][1], earth: 0.22, ink: 0.06 };
-  world.add(`${name}-trunk`, pine.depth, limbPoly(pine.trunk), bark);
-  for (const l of pine.limbs) world.add(`${name}-limb`, pine.depth, limbPoly(l), bark);
-  for (const t of pine.tufts) world.add(`${name}-tuft`, pine.depth, tuftPoly(t), { top: 0, bottom: 1, cool: 0.55, ink: 0.16 });
+  const bark: Fill = { top: pine.trunk.spine[pine.trunk.spine.length - 1][1], bottom: pine.trunk.spine[0][1], earth: 0.14, ink: 0.07 };
+  pine.ids = [world.add(`${name}-trunk`, pine.depth, limbPoly(pine.trunk), bark).id];
+  for (const l of pine.limbs) pine.ids.push(world.add(`${name}-limb`, pine.depth, limbPoly(l), bark).id);
+  for (const t of pine.tufts) world.add(`${name}-tuft`, pine.depth, tuftPoly(t), { top: 0, bottom: 1, cool: 0.16, ink: 0.3 });
 }
 
 export interface TreeStyle {
@@ -188,14 +190,20 @@ export interface TreeStyle {
 const needles = weighted([['松', 0.86], ['林', 0.08], ['木', 0.06]]);
 const wood = weighted([['木', 0.82], ['松', 0.18]]);
 
-/** Paint a big pine: needle tufts first (the darkest marks), then twigs, limbs, trunk and bark. */
+/**
+ * Paint a big pine: needle tufts first (the darkest marks, characters packed until they
+ * overlap, as needles are laid stroke over stroke), then twigs, limbs, trunk and bark.
+ */
 export function paintPine(p: Painter, rng: Rng, pine: Pine, st: TreeStyle): void {
   const base: Stroke = { element: 'pine', part: st.part, depth: pine.depth, size: st.size, tone: st.tone, chars: needles, keep: st.keep, blur: st.blur };
   for (const t of pine.tufts) {
     const c = Math.cos(t.ang);
     const s = Math.sin(t.ang);
     const path: P[] = [[t.x - c * t.len * 0.5, t.y - s * t.len * 0.5], [t.x + c * t.len * 0.5, t.y + s * t.len * 0.5]];
-    p.stroke(path, { ...base, width: t.wid, taper: teardrop, tone: st.tone * clamp(0.75 + 0.35 * t.dark), noi: 0.4, pressMin: 0.8, jitter: 4 }, rng);
+    p.stroke(path, {
+      ...base, width: t.wid * 1.1, taper: teardrop, tone: clamp(st.tone * (0.85 + 0.3 * t.dark)), pack: 0.62, noi: 0.4,
+      pressMin: 0.8, jitter: 4,
+    }, rng);
   }
   for (const tw of pine.twigs) {
     p.stroke(tw, { ...base, size: st.size * 0.8, tone: st.tone * 0.8, chars: wood, taper: (t) => Math.cos((t * Math.PI) / 2), pressMin: 0.75 }, rng);
@@ -209,23 +217,37 @@ export function paintPine(p: Painter, rng: Rng, pine: Pine, st: TreeStyle): void
       p.stroke(l.spine, { ...base, size: woodSize * 0.9, tone: st.tone * 0.9, chars: wood, width: w, taper: () => 1, noi: 0.6, pressMin: 0.8 }, rng);
       return;
     }
-    for (const side of [l.left, l.right]) {
-      p.stroke(side, { ...base, size: woodSize, tone: st.tone * 0.92, chars: wood, taper: () => 0.85, noi: 0.9, pressMin: 0.8 }, rng);
-    }
-    // Bark, after barkify: short marks along the grain, some dark knots.
+    // The lit side (on the left of a rising trunk, which is the limb's `right`) is one
+    // light, broken line; the shadow side is heavier and two rows deep, laid inward,
+    // with a wash of shadow inside it.
+    const lit = { ...base, size: woodSize, tone: st.tone * 0.72, chars: wood, taper: () => 0.8, noi: 0.8, wave: 22, dry: 0.12, pressMin: 0.7, align: 0 };
+    p.stroke(l.right, lit, rng);
+    p.stroke([...l.left].reverse(), { ...lit, tone: st.tone, width: woodSize * 1.8, pack: 0.8, taper: () => 0.9, dry: 0.05 }, rng);
+    const id = pine.ids[li];
+    if (id !== undefined) p.wash(l.left, Ch.Ink, 0.22, l.half[0] * 0.8, pine.depth, id, () => 1);
+    // Bark, after barkify: scales, short arcs across the trunk, and a few dark knots.
     const n = l.spine.length;
-    for (let i = 2; i < n - 1; i++) {
-      if (!rng.chance(li === 0 ? 0.7 : 0.35)) continue;
-      const q = rng.next();
-      const x = l.left[i][0] * (1 - q) + l.right[i][0] * q;
-      const y = l.left[i][1] * (1 - q) + l.right[i][1] * q;
-      const a = Math.atan2(l.spine[i + 1][1] - l.spine[i - 1][1], l.spine[i + 1][0] - l.spine[i - 1][0]);
-      const len = (0.01 + 0.01 * rng.next()) * (pine.hei / 0.3);
-      const knot = rng.chance(0.2);
-      const path: P[] = [[x - Math.cos(a) * len * 0.5, y - Math.sin(a) * len * 0.5], [x + Math.cos(a) * len * 0.5, y + Math.sin(a) * len * 0.5]];
+    for (let i = 2; i < n - 1; i++) for (let rep = 0; rep < 2; rep++) {
+      if (!rng.chance(li === 0 ? 0.75 : 0.35)) continue;
+      const q = rng.range(0.25, 0.75);
+      const half = rng.range(0.25, 0.4);
+      const sag = (l.half[i] * rng.range(0.3, 0.6)) / Math.max(1e-9, Math.hypot(l.right[i][0] - l.left[i][0], l.right[i][1] - l.left[i][1]));
+      const at = (u: number): P => [l.left[i][0] * (1 - u) + l.right[i][0] * u, l.left[i][1] * (1 - u) + l.right[i][1] * u];
+      const dx = l.spine[i + 1][0] - l.spine[i - 1][0];
+      const dy = l.spine[i + 1][1] - l.spine[i - 1][1];
+      const dl = Math.hypot(dx, dy) || 1;
+      const path: P[] = [];
+      for (let j = 0; j <= 6; j++) {
+        const u = q - half + (2 * half * j) / 6;
+        const [x, y] = at(u);
+        // Bow each scale toward the root, the way bark plates overlap.
+        const b = Math.sin((Math.PI * j) / 6) * sag * Math.hypot(l.right[i][0] - l.left[i][0], l.right[i][1] - l.left[i][1]);
+        path.push([x - (dx / dl) * b, y - (dy / dl) * b]);
+      }
+      const knot = rng.chance(0.15);
       p.stroke(path, {
-        ...base, size: st.size * 0.85, chars: wood, tone: st.tone * (knot ? 0.9 : 0.55),
-        width: knot ? st.size * 1.6 : undefined, pressMin: 0.7,
+        ...base, size: st.size * 0.8, chars: wood, tone: st.tone * (knot ? 0.9 : rng.range(0.4, 0.6)),
+        width: knot ? st.size * 1.4 : undefined, pressMin: 0.7, taper: (t) => Math.sin(Math.PI * t) ** 0.5,
       }, rng);
     }
   });

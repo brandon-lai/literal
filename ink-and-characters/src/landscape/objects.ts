@@ -158,26 +158,30 @@ export function boat(rng: Rng, x: number, y: number, len: number, dir: 1 | -1): 
 /* ------------------------------------------------------------- moon, birds */
 
 /**
- * The moon in outline: a ring of pale 月, broken as a dry brush leaves it, and around it
- * a faint wash of sky, so the disc is bare paper (烘雲托月, "paint the clouds to show the moon").
+ * The moon: one brush ring of pale 月 that starts full and thins as the brush runs dry,
+ * left a little open where it ends, and around it a faint wash of sky, so the disc is
+ * bare paper (烘雲托月, "paint the clouds to show the moon").
  */
 export function paintMoon(p: Painter, rng: Rng, x: number, y: number, r: number): void {
   const ring: P[] = [];
   const a0 = rng.range(0, Math.PI * 2);
-  for (let i = 0; i <= 96; i++) {
-    const a = a0 + (i / 96) * Math.PI * 2;
-    ring.push([x + Math.cos(a) * r, y + Math.sin(a) * r]);
+  const sweep = Math.PI * 2 * rng.range(0.9, 0.95);
+  const ph = rng.range(0, 6.28);
+  for (let i = 0; i <= 120; i++) {
+    const a = a0 + (i / 120) * sweep;
+    const rr = r * (1 + 0.025 * Math.sin(3 * a + ph));
+    ring.push([x + Math.cos(a) * rr, y + Math.sin(a) * rr]);
   }
   p.stroke(ring, {
-    element: 'moon', part: 'moon', depth: 0.02, size: 0.0026, tone: 0.34, chars: () => '月',
-    taper: flat, noi: 0.7, dry: 0.25, pressMin: 0.8, blur: 0.4,
+    element: 'moon', part: 'moon', depth: 0.02, size: 0.0019, tone: 0.5, chars: () => '月', width: 0.0031,
+    taper: (t) => Math.min(1, t * 8) * (1 - 0.72 * t), noi: 0.35, wave: 14, dry: 0.06, pressMin: 0.45, blur: 0.3,
   }, rng);
   // 烘雲托月: the sky around the moon takes a faint wash and the moon keeps its paper.
   // Rings of small dabs, palest outside, leave a soft glow with no edge of its own.
   for (let k = 0; k < 5; k++) {
     const d0 = r * (1.18 + 0.32 * k);
     const n = Math.round(28 + 8 * k);
-    const amount = 0.006 * (1 - k / 5.5);
+    const amount = 0.018 * (1 - k / 5.5);
     for (let i = 0; i < n; i++) {
       const a = ((i + rng.next()) / n) * Math.PI * 2;
       const d = d0 + rng.range(-0.06, 0.06) * r;

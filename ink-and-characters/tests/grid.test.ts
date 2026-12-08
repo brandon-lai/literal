@@ -7,23 +7,36 @@ import { H } from '../src/landscape/types';
  * No visible grid, measured. A grid shows up in the structure factor
  * S(k) = |Σ exp(i k·r)|² / n as Bragg peaks whose height grows with n; scattered
  * points stay near 1 at every k. We scan S(k) over every wave vector from half to
- * twice the mean glyph spacing's frequency, in square windows across the painting.
+ * twice the median glyph spacing's frequency, in square windows across the painting.
+ *
+ * A grid is periodic in two directions. A brush stroke is a line of characters, so it
+ * is coherent across its own direction too (a single straight row gives a sheet of high
+ * S(k) perpendicular to it), and the river's level lines and a peak's parallel texture
+ * strokes would score as order if one peak were enough. So a window's order is its
+ * strongest peak at least 30° away from its strongest peak overall: lattices, square or
+ * hexagonal, have one there as tall as the first; rows of strokes don't.
  */
 
 type P = readonly [number, number];
 const WIN = 0.16;
 const MIN_POINTS = 90;
+/**
+ * The scan visits about 72·(size / spacing)² wave vectors for each of a window's n
+ * glyphs. A window that would cost more than this is judged on a smaller square at its
+ * centre of mass, where the glyphs keep their density: S/n doesn't depend on the size.
+ */
+const BUDGET = 2.5e7;
 
 function medianNearest(points: readonly P[]): number {
+  const s = [...points].sort((a, b) => a[0] - b[0]);
   const d: number[] = [];
-  for (let i = 0; i < points.length; i++) {
+  for (let i = 0; i < s.length; i++) {
     let best = Infinity;
-    for (let j = 0; j < points.length; j++) {
-      if (i === j) continue;
-      const dx = points[i][0] - points[j][0];
-      const dy = points[i][1] - points[j][1];
-      const q = dx * dx + dy * dy;
-      if (q < best) best = q;
+    for (let j = i + 1; j < s.length && (s[j][0] - s[i][0]) ** 2 < best; j++) {
+      best = Math.min(best, (s[j][0] - s[i][0]) ** 2 + (s[j][1] - s[i][1]) ** 2);
+    }
+    for (let j = i - 1; j >= 0 && (s[i][0] - s[j][0]) ** 2 < best; j--) {
+      best = Math.min(best, (s[j][0] - s[i][0]) ** 2 + (s[j][1] - s[i][1]) ** 2);
     }
     d.push(Math.sqrt(best));
   }
@@ -31,8 +44,11 @@ function medianNearest(points: readonly P[]): number {
   return d[d.length >> 1];
 }
 
-/** The largest S(k) over the annulus 0.5·k0 ≤ |k| ≤ 2·k0, where k0 = 2π / spacing. */
-function peakStructure(points: readonly P[], size = WIN): number {
+/**
+ * Over the annulus 0.5·k0 ≤ |k| ≤ 2·k0, where k0 = 2π / spacing: the largest S(k), and
+ * the largest at least 30° from that one's direction.
+ */
+function peakStructure(points: readonly P[], size = WIN): { first: number; second: number } {
   const n = points.length;
   const k0 = (2 * Math.PI) / medianNearest(points);
   const kmin = 0.5 * k0;
@@ -43,7 +59,8 @@ function peakStructure(points: readonly P[], size = WIN): number {
   const im = new Float64Array(n);
   const wr = new Float64Array(n);
   const wi = new Float64Array(n);
-  let peak = 0;
+  const ss: number[] = [];
+  const as: number[] = [];
   // S(k) = S(-k), so the half plane ky ≥ 0 covers every direction.
   for (let iy = 0; iy <= steps; iy++) {
     const ky = iy * dk;
@@ -68,62 +85,88 @@ function peakStructure(points: readonly P[], size = WIN): number {
         re[j] = r;
       }
       if (k < kmin || k > kmax) continue;
-      const s = (sr * sr + si * si) / n;
-      if (s > peak) peak = s;
+      ss.push((sr * sr + si * si) / n);
+      as.push(Math.atan2(ky, kx));
     }
   }
-  return peak;
+  let top = 0;
+  for (let i = 1; i < ss.length; i++) if (ss[i] > ss[top]) top = i;
+  let second = 0;
+  for (let i = 0; i < ss.length; i++) {
+    const da = Math.abs(as[i] - as[top]);
+    if (Math.min(da, Math.PI - da) >= Math.PI / 6 && ss[i] > second) second = ss[i];
+  }
+  return { first: ss[top], second };
 }
 
 /** Square windows over the painting, each holding enough glyphs to judge. */
-function windows(points: readonly P[]): P[][] {
-  const out: P[][] = [];
+function windows(points: readonly P[]): Win[] {
+  const out: Win[] = [];
   for (let y = 0; y + WIN <= H + 1e-9; y += WIN / 2) {
     for (let x = 0; x + WIN <= 1 + 1e-9; x += WIN / 2) {
       const w = points.filter((p) => p[0] >= x && p[0] < x + WIN && p[1] >= y && p[1] < y + WIN);
-      if (w.length >= MIN_POINTS) out.push(w);
+      if (w.length < MIN_POINTS) continue;
+      const d = medianNearest(w);
+      const size = Math.pow((BUDGET * d * d * WIN * WIN) / (72 * w.length), 0.25);
+      if (size >= WIN) {
+        out.push({ pts: w, size: WIN });
+        continue;
+      }
+      const half = size / 2;
+      const cx = clamp(w.reduce((a, p) => a + p[0], 0) / w.length, x + half, x + WIN - half);
+      const cy = clamp(w.reduce((a, p) => a + p[1], 0) / w.length, y + half, y + WIN - half);
+      const sub = w.filter((p) => Math.abs(p[0] - cx) < half && Math.abs(p[1] - cy) < half);
+      if (sub.length >= MIN_POINTS) out.push({ pts: sub, size });
     }
   }
   return out;
 }
 
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
 const positions = (seed: string): P[] => composeScene(seed).glyphs.map((g) => [g.x, g.y] as const);
 
 /*
- * Order is S_max / n per window: the share of glyphs moving in step at one wave vector.
- * Calibrated on three seeds: this placement has a median of 0.063 to 0.065 and a worst
- * window of 0.18, while a character grid scores 0.99, a square lattice with 20% jitter
- * 0.21 and a hexagonal one 0.14.
+ * Order is the second direction's S / n per window: the share of glyphs moving in step
+ * at one wave vector. Calibrated on three seeds: this placement has a median of 0.038
+ * to 0.040 and a worst window of 0.18, while a character grid scores 0.99, a square
+ * lattice with 15% jitter 0.35, with 20% jitter 0.17 and a hexagonal one 0.10.
  */
-const MEDIAN_BAR = 0.085;
+const MEDIAN_BAR = 0.07;
 const WORST_BAR = 0.25;
 
-function order(wins: readonly (readonly P[])[]): { median: number; worst: number } {
-  const r = wins.map((w) => peakStructure(w) / w.length).sort((a, b) => a - b);
+interface Win {
+  pts: P[];
+  size: number;
+}
+
+function order(wins: readonly Win[]): { median: number; worst: number } {
+  const r = wins.map((w) => peakStructure(w.pts, w.size).second / w.pts.length).sort((a, b) => a - b);
   return { median: r[r.length >> 1], worst: r[r.length - 1] };
 }
 
 /** A jittered lattice (square or hexagonal) at the window's own spacing and glyph count. */
-function lattice(w: readonly P[], rng: Rng, jitter: number, hex: boolean): P[] {
+function lattice({ pts: w, size }: Win, rng: Rng, jitter: number, hex: boolean): Win {
   const d = medianNearest(w);
   const cx = w.reduce((a, p) => a + p[0], 0) / w.length;
   const cy = w.reduce((a, p) => a + p[1], 0) / w.length;
   const a = rng.range(0, Math.PI);
   const all: P[] = [];
-  for (let i = -16; i <= 16; i++) {
-    for (let j = -16; j <= 16; j++) {
+  const span = Math.ceil(size / d);
+  for (let i = -span; i <= span; i++) {
+    for (let j = -span; j <= span; j++) {
       const u = (hex ? i + 0.5 * (j & 1) : i) * d + rng.normal() * jitter * d;
       const v = j * d * (hex ? Math.sqrt(3) / 2 : 1) + rng.normal() * jitter * d;
       const x = cx + u * Math.cos(a) - v * Math.sin(a);
       const y = cy + u * Math.sin(a) + v * Math.cos(a);
-      if (Math.abs(x - cx) < WIN / 2 && Math.abs(y - cy) < WIN / 2) all.push([x, y]);
+      if (Math.abs(x - cx) < size / 2 && Math.abs(y - cy) < size / 2) all.push([x, y]);
     }
   }
-  return all.filter(() => rng.chance(w.length / all.length));
+  return { pts: all.filter(() => rng.chance(w.length / all.length)), size };
 }
 
 /** The same glyphs pulled onto a character grid, the way ASCII art places them. */
-function snapped(w: readonly P[]): P[] {
+function snapped({ pts: w, size }: Win): Win {
   const d = medianNearest(w) * 1.15;
   const cells = new Map<string, P>();
   for (const [x, y] of w) {
@@ -131,7 +174,7 @@ function snapped(w: readonly P[]): P[] {
     const iy = Math.round(y / d);
     cells.set(`${ix},${iy}`, [ix * d, iy * d]);
   }
-  return [...cells.values()];
+  return { pts: [...cells.values()], size };
 }
 
 describe('no visible grid', () => {
@@ -142,7 +185,7 @@ describe('no visible grid', () => {
     console.log(`${seed}: ${wins.length} windows, S/n median ${o.median.toFixed(3)}, worst ${o.worst.toFixed(3)}`);
     expect(o.median).toBeLessThan(MEDIAN_BAR);
     expect(o.worst).toBeLessThan(WORST_BAR);
-  }, 30_000);
+  }, 180_000);
 
   test('flags deliberate grids at the same spacing and density', () => {
     const wins = windows(positions('grid-0'));
@@ -159,5 +202,5 @@ describe('no visible grid', () => {
       expect(o.median, name).toBeGreaterThan(MEDIAN_BAR);
     }
     expect(order(grids['character grid']).worst).toBeGreaterThan(WORST_BAR);
-  }, 30_000);
+  }, 180_000);
 });

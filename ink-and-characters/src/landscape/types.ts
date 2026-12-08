@@ -45,7 +45,8 @@ export interface Landmarks {
   waterfall: { x0: number; y0: number; x1: number; y1: number };
   /** The fall's centre line, sampled evenly from y0 to y1, so streaming glyphs can follow it. */
   fallPath: { y0: number; y1: number; xs: number[] };
-  cascade: { x: number; y0: number; y1: number };
+  /** Where the river comes out from behind the island below the mist. */
+  riverHead: { x: number; y: number };
   boat: { x: number; y: number };
   seal: { x: number; y: number; size: number; rot: number };
 }

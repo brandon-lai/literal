@@ -77,7 +77,7 @@ export function buildSequence(lm: Landmarks, short: number): Sequence {
     lip,
     { x: fallX(fp, midY), y: midY, w: w(FALLS_SHORT) },
     { x: fallX(fp, footY), y: footY, w: w(FALLS_SHORT) },
-    { x: lm.cascade.x, y: (lm.cascade.y0 + lm.cascade.y1) / 2, w: w(FALLS_SHORT * 0.85) },
+    { x: lm.riverHead.x, y: lm.riverHead.y, w: w(FALLS_SHORT * 0.85) },
     boat,
   ]);
   const zoomIn = zoomInto(FULL, hero);

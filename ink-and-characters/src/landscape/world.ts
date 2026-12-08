@@ -71,6 +71,7 @@ export class World {
   private owner = new Uint16Array(OWNER_W * OWNER_H);
   private acc = new Float32Array(WASH_W * WASH_H * 4);
   private rastered = false;
+  private reserves: { depth: number; f: (x: number, y: number) => number }[] = [];
 
   add(name: string, depth: number, poly: P[], fill: Fill | null = null): Form {
     if (this.rastered) throw new Error('forms must all be added before the raster is built');
@@ -78,6 +79,16 @@ export class World {
     this.forms.push(form);
     this.depths.push(depth);
     return form;
+  }
+
+  /**
+   * Leave paper bare: wherever the frontmost form lies at or behind `depth`, every wash
+   * is scaled by f (1 keeps it, 0 leaves bare paper). A painter washes around a waterfall
+   * rather than up to a ruled edge, so the wash thins toward the water and the rock
+   * strokes, not the wash, draw the channel.
+   */
+  reserve(depth: number, f: (x: number, y: number) => number): void {
+    this.reserves.push({ depth, f });
   }
 
   /** Fill every form back to front, so each texel holds the nearest form covering it. */
@@ -222,8 +233,13 @@ export class World {
           chan[3] += w * (f.cool ?? 0) * m;
         }
         const o = (j * WASH_W + i) * 4;
+        let bare = 1;
+        if (this.reserves.length) {
+          const d = this.depths[ids[3]];
+          for (const r of this.reserves) if (d <= r.depth + 1e-6) bare *= r.f(x, y);
+        }
         for (let c = 0; c < 4; c++) {
-          const v = chan[c] + (1 - Math.exp(-this.acc[o + c]));
+          const v = (chan[c] + (1 - Math.exp(-this.acc[o + c]))) * bare;
           data[o + c] = Math.round(clamp(v) * 255);
         }
       }

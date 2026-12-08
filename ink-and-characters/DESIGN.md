@@ -1,8 +1,8 @@
 ---
 name: Ink and Characters
 description: >-
-  A generated shan shui landscape in which every mark is a Chinese character for what it
-  shows. The painting is the artifact; the interface is the scroll gallery around it: a dim
+  A generated shan shui landscape in which every line is drawn in Chinese characters for
+  what it shows, over soft washes of ink and colour. The painting is the artifact; the interface is the scroll gallery around it: a dim
   wall, a wall label, a dictionary slip that names any mark, and a quiet rail of controls.
 colors:
   primary: "#ed8c82"
@@ -161,8 +161,9 @@ paper is the light.
 
 ## The world: a scroll gallery
 
-The mechanism in one sentence: a landscape is painted from Chinese characters, each the word
-for what it shows, and you lean in to read it.
+The mechanism in one sentence: every line of a landscape is drawn in Chinese characters,
+each the word for what it shows, and you lean in to read it. Only the soft washes under the
+lines, the paper and the seal's border are not characters.
 
 The page this category always ships is a full-bleed canvas with a glassy slider panel in a
 corner and a dice button. This one doesn't.

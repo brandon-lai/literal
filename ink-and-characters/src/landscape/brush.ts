@@ -30,6 +30,8 @@ export interface Stroke {
   taper?: (t: number) => number;
   /** How much the pressure wavers (0 to 1). */
   noi?: number;
+  /** Wavelength of that wavering, in ems: short flickers, long swells. */
+  wave?: number;
   /** How dry the brush is: the share of the stroke left as gaps, about. */
   dry?: number;
   chars: (rng: Rng, x: number, y: number) => string;
@@ -44,6 +46,16 @@ export interface Stroke {
   pressMin?: number;
   /** Spacing along the path, in ems. */
   spacing?: number;
+  /**
+   * How tightly the characters pack, 1 for the usual spacing. Below 1 they overlap, for
+   * the darkest marks (needle clumps), where one row of characters cannot carry the ink.
+   */
+  pack?: number;
+  /**
+   * Where the rows sit across the path: 0.5 centres them on it, 0 keeps the first row on
+   * the path and lays the rest to its left, so an outline keeps a clean outer edge.
+   */
+  align?: number;
   /** Share of the ink that survives the mist at a point, 1 for all of it. */
   keep?: (x: number, y: number) => number;
   motion?: (rng: Rng, x: number, y: number) => { anim: Anim; p: [number, number, number, number]; char?: string };
@@ -51,6 +63,8 @@ export interface Stroke {
   air?: boolean;
   /** Set even where a nearer form covers it (things that move in front of everything). */
   ignoreCover?: boolean;
+  /** Ink by default; paper lifts the ink it crosses, as mist veils a mountain's foot. */
+  paint?: Paint;
 }
 
 /*
@@ -93,12 +107,12 @@ export class Painter {
     if (tone < 0.025) return false;
     if (s.owner !== undefined && this.world.ownerAt(x, y) !== s.owner) return false;
     if (!s.ignoreCover && this.world.hidden(x, y, 0.3 * size, s.depth)) return false;
-    if (!(s.air ? this.air : this.solid).tryAdd(x, y, 0.36 * size)) return false;
+    if (!(s.air ? this.air : this.solid).tryAdd(x, y, 0.36 * size * (s.pack ?? 1))) return false;
     const m = s.motion?.(rng, x, y);
     const jitter = ((rng.next() * 2 - 1) * (s.jitter ?? 4) * Math.PI) / 180;
     this.add({
       x, y, size, tone, char: m?.char ?? s.chars(rng, x, y), element: s.element, part: s.part, depth: s.depth,
-      blur: s.blur ?? 0, rot: rot + jitter, anim: m?.anim ?? Anim.Static, p: m?.p ?? [0, 0, 0, 0],
+      blur: s.blur ?? 0, rot: rot + jitter, anim: m?.anim ?? Anim.Static, p: m?.p ?? [0, 0, 0, 0], paint: s.paint ?? Paint.Ink,
     }, rng, 0);
     return true;
   }
@@ -114,7 +128,11 @@ export class Painter {
     const taper = s.taper ?? ((t: number) => Math.sin(Math.PI * t));
     const noi = s.noi ?? 0.5;
     const pmin = s.pressMin ?? 0.62;
-    const spacing = s.spacing ?? 0.82;
+    const pack = s.pack ?? 1;
+    const spacing = (s.spacing ?? 0.82) * pack;
+    const pitch = 0.8 * pack;
+    const wave = s.wave ?? 5;
+    const align = s.align ?? 0.5;
     const n0 = rng.next() * 200;
     const n1 = rng.next() * 200;
     // Gaps where the noise is lowest: dry 0.3 leaves roughly 30% of the stroke bare.
@@ -134,7 +152,7 @@ export class Painter {
       const y = ay + (path[k][1] - ay) * f;
       const t = d / L;
       let w = Math.max(0, taper(t));
-      w = w * (1 - noi) + w * noi * 2.1 * this.noise.noise(d / (5 * s.size), n0);
+      w = w * (1 - noi) + w * noi * 2.1 * this.noise.noise(d / (wave * s.size), n0);
       const press = clamp(w, 0, 1.15);
       const size = s.size * (pmin + (1 - pmin) * Math.min(1, press)) * rng.range(0.94, 1.06);
       if (!(dryCut > 0 && this.noise.noise(d / (2.6 * s.size), n1) < dryCut)) {
@@ -146,9 +164,9 @@ export class Painter {
           if (a < -Math.PI / 2) a += Math.PI;
           rot = a * s.follow;
         }
-        const rows = s.width ? Math.max(1, Math.round((s.width * press) / (0.8 * s.size))) : 1;
+        const rows = s.width ? Math.max(1, Math.round((s.width * press) / (pitch * s.size))) : 1;
         for (let r = 0; r < rows; r++) {
-          const off = (r - (rows - 1) / 2) * 0.8 * s.size + rng.range(-0.1, 0.1) * s.size;
+          const off = (r - (rows - 1) * align) * pitch * s.size + rng.range(-0.1, 0.1) * s.size * (align < 0.5 && r === 0 ? 0.3 : 1);
           // Rows slip against each other at random, so no lattice forms between them.
           const along = rows > 1 ? rng.range(-0.45, 0.45) * spacing * size : 0;
           const px = x + tx * along - ty * off;
@@ -156,7 +174,9 @@ export class Painter {
           if (this.put(s, rng, px, py, size * (rows > 1 ? rng.range(0.9, 1.04) : 1), tone, rot)) placed++;
         }
       }
-      d += size * spacing * rng.range(0.92, 1.1);
+      // Uneven steps, so a row never falls into step with its neighbours the way a line
+      // of type does; with steady ones the parallel strokes of a texture read as a print.
+      d += size * spacing * rng.range(0.85, 1.3);
     }
     return placed;
   }
@@ -216,7 +236,7 @@ export class Painter {
       const jitter = ((rng.next() * 2 - 1) * (s.jitter ?? 4) * Math.PI) / 180;
       this.add({
         x, y, size, tone, char: m?.char ?? s.chars(rng, x, y), element: s.element, part: s.part, depth: s.depth,
-        blur: s.blur ?? 0, rot: jitter, anim: m?.anim ?? Anim.Static, p: m?.p ?? [0, 0, 0, 0],
+        blur: s.blur ?? 0, rot: jitter, anim: m?.anim ?? Anim.Static, p: m?.p ?? [0, 0, 0, 0], paint: s.paint ?? Paint.Ink,
       }, rng, 0);
       placed++;
     }

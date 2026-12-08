@@ -4,7 +4,7 @@ import { clamp, smoothstep } from './noise';
 import { Placer } from './placer';
 import type { Rng } from './rng';
 import { chooser, SHIMMER } from './rows';
-import { Anim } from './types';
+import { Anim, Paint } from './types';
 
 /*
  * Water and air. In a shan shui painting neither is painted: the river is the paper
@@ -113,7 +113,9 @@ export function waterMotion(shimmer: number) {
  * thickest near the banks and around the boat, with open water between.
  */
 export function paintRiver(p: Painter, rng: Rng, r: River, owner: number, depth: number, boat: P): void {
-  const seeds = new Placer(0.02);
+  // A few long lines in loose bundles, gathered under the banks and around the boat; the
+  // open water between them is bare paper, as the reference leaves it.
+  const seeds = new Placer(0.045);
   const move = waterMotion(0.55);
   for (let k = 0; k < 1400; k++) {
     const x = rng.range(-0.05, 1.05);
@@ -122,27 +124,31 @@ export function paintRiver(p: Painter, rng: Rng, r: River, owner: number, depth:
     const half = r.half(q.s);
     if (q.d > 0.95 * half || p.world.ownerAt(x, y) !== owner) continue;
     const edge = q.d / half;
-    const nearBoat = Math.exp(-(((x - boat[0]) / 0.07) ** 2 + ((y - boat[1]) / 0.025) ** 2));
-    if (!rng.chance(0.015 + 0.5 * edge ** 4 + 0.9 * nearBoat)) continue;
-    if (!seeds.tryAdd(x, y, 0.012 + 0.012 * q.s)) continue;
-    const size = 0.0022 + 0.0012 * q.s;
+    const nearBoat = Math.exp(-(((x - boat[0]) / 0.08) ** 2 + ((y - boat[1]) / 0.025) ** 2));
+    if (!rng.chance(0.004 + 0.5 * edge ** 4 + 0.8 * nearBoat)) continue;
+    if (!seeds.tryAdd(x, y, 0.03 + 0.025 * q.s)) continue;
+    const size = 0.0017 + 0.0009 * q.s;
     const lines = 2 + rng.int(3);
-    let ly = y - ((lines - 1) / 2) * 0.005;
+    let ly = y - ((lines - 1) / 2) * 0.0045;
     for (let j = 0; j < lines; j++) {
-      const lk = rng.range(0.015, 0.05) * (0.7 + 0.8 * q.s);
-      const lx = x + rng.range(-1, 1) * lk * 0.25;
+      // Each line a little shorter than the one above and set off from it, as a bundle.
+      const lk = rng.range(0.05, 0.12) * (0.7 + 0.6 * q.s) * (1 - 0.15 * j);
+      const lx = x + rng.range(-1, 1) * lk * 0.3;
       const path: P[] = [];
       const ph = rng.range(0, 6.28);
-      for (let i = 0; i <= 12; i++) {
-        const u = i / 12;
-        path.push([lx - lk + 2 * lk * u, ly + Math.sin(u * 7 + ph) * size * 0.25]);
+      const ph2 = rng.range(0, 6.28);
+      for (let i = 0; i <= 40; i++) {
+        const u = i / 40;
+        path.push([lx - lk + 2 * lk * u, ly + (Math.sin(u * 5 + ph) * 0.6 + Math.sin(u * 13 + ph2) * 0.25) * size]);
       }
+      // One unbroken line that swells and thins in long waves and lifts off at both ends.
       const s: Stroke = {
-        element: 'river', part: 'river', depth, size, tone: rng.range(0.3, 0.5) * (0.75 + 0.35 * edge), chars: () => '江',
-        owner, follow: 1, jitter: 3, noi: 0.6, dry: 0.3, pressMin: 0.75, motion: move,
+        element: 'river', part: 'river', depth, size, tone: rng.range(0.34, 0.55) * (0.75 + 0.35 * edge), chars: () => '江',
+        owner, follow: 1, jitter: 3, noi: 0.6, wave: 40, pressMin: 0.5, motion: move,
+        taper: (t) => Math.min(1, 5 * t, 3 * (1 - t)),
       };
       p.stroke(path, s, rng);
-      ly += rng.range(0.0035, 0.0065) * (0.8 + 0.5 * q.s);
+      ly += rng.range(0.003, 0.0058) * (0.8 + 0.5 * q.s);
     }
   }
 }
@@ -182,14 +188,15 @@ export interface Fall {
   half: (y: number) => number;
   y0: number;
   y1: number;
+  /** Where the water comes over a ledge and drops again, top to bottom. */
+  ledges: number[];
   poly: P[];
 }
 
-export function fall(x: (y: number) => number, y0: number, y1: number, hw0: number, hw1: number): Fall {
-  const half = (y: number) => hw0 + (hw1 - hw0) * clamp((y - y0) / (y1 - y0));
+export function fall(x: (y: number) => number, half: (y: number) => number, y0: number, y1: number, ledges: number[]): Fall {
   const left: P[] = [];
   const right: P[] = [];
-  const n = 48;
+  const n = 96;
   for (let i = 0; i <= n; i++) {
     const y = y0 + ((y1 - y0) * i) / n;
     // The lip narrows to a notch, where the water comes over the rock.
@@ -197,49 +204,91 @@ export function fall(x: (y: number) => number, y0: number, y1: number, hw0: numb
     left.push([x(y) - w, y]);
     right.push([x(y) + w, y]);
   }
-  return { x, half, y0, y1, poly: [...left, ...right.reverse()] };
+  return { x, half, y0, y1, ledges, poly: [...left, ...right.reverse()] };
 }
 
+const FALL_CHARS = [['瀑', 0.74], ['泉', 0.26]] as const;
+
 /**
- * Dark rock on both sides of the falls, heaviest under the lip and broken where the
- * water drops in stages, then the water itself: two columns of pale 瀑 and 泉 streaming
- * down the bare ribbon. `path` 1 follows landmarks.fallPath, 0 falls straight down.
+ * Dark rock on both sides of the falls, then the water. The rock is broken runs of
+ * cliff characters hugging the channel at an uneven distance, heaviest under each lip,
+ * with paler strokes further out. The water is a few fine streaks of pale 瀑 and 泉 at
+ * uneven places across the channel, each streaming down its own stretch of a drop.
+ * `path` 1 follows landmarks.fallPath, 0 falls straight down.
  */
 export function paintFall(
   p: Painter, rng: Rng, f: Fall,
   o: { depth: number; size: number; lip: number; path: 0 | 1; fade: (y: number) => number; speed: number },
 ): void {
-  const S = o.size;
   const Z = o.lip;
+  const vn = p.noise;
+  const rockChars = chooser('cliff', 0.5);
+  const lipNear = (y: number) => {
+    let k = Math.exp(-Math.max(0, y - f.y0) / 0.02);
+    for (const l of f.ledges) k = Math.max(k, y >= l ? Math.exp(-(y - l) / 0.015) : 0);
+    return k;
+  };
   for (const side of [-1, 1]) {
-    for (const [gap, tone, dry, rows] of [[0.6, 0.95, 0.2, 2], [2.2, 0.62, 0.45, 1], [3.4, 0.38, 0.6, 1]] as const) {
+    // The inner edge: runs of rock of uneven length and distance from the water.
+    let y = f.y0 - 0.005;
+    while (y < f.y1) {
+      const y1 = Math.min(f.y1, y + rng.range(0.012, 0.045));
+      if (rng.chance(0.85)) {
+        const off = rng.range(0.3, 1.3) * Z;
+        const n0 = rng.next() * 50;
+        const path: P[] = [];
+        for (let i = 0; i <= 16; i++) {
+          const yy = y + ((y1 - y) * i) / 16;
+          path.push([f.x(yy) + side * (f.half(yy) + off + Z * 1.4 * (vn.noise(yy * 80, n0) - 0.47)), yy]);
+        }
+        // Lay the rows away from the water: the path runs down on the left, up on the right.
+        if (side > 0) path.reverse();
+        const lip = lipNear((y + y1) / 2);
+        p.stroke(path, {
+          element: 'cliff', part: 'waterfall-rock', depth: o.depth + 0.01, size: Z * 1.1, tone: rng.range(0.75, 0.95) + 0.1 * lip, chars: rockChars,
+          width: Z * (1.3 + 2.2 * lip + rng.range(0, 1.2)), align: 0, pack: 0.72, noi: 0.8, wave: 10, dry: 0.16, pressMin: 0.5,
+          keep: (_x, yy) => o.fade(yy), blur: 0.15,
+        }, rng);
+      }
+      y = y1 + (rng.chance(0.3) ? rng.range(0.003, 0.01) : 0);
+    }
+    // Further out, short paler strokes down the rock face.
+    const n = Math.round((f.y1 - f.y0) / 0.012);
+    for (let k = 0; k < n; k++) {
+      const yc = rng.range(f.y0, f.y1);
+      const len = rng.range(0.008, 0.025);
+      const off = f.half(yc) + Z * rng.range(2, 4.5);
       const path: P[] = [];
-      for (let i = 0; i <= 60; i++) {
-        const y = f.y0 - 0.003 + ((f.y1 - f.y0) * i) / 60;
-        path.push([f.x(y) + side * (f.half(y) + gap * Z * 0.9), y]);
+      for (let i = 0; i <= 8; i++) {
+        const yy = yc - len / 2 + (len * i) / 8;
+        path.push([f.x(yy) + side * (off + Z * 0.8 * (vn.noise(yy * 60, k + side * 9) - 0.47)), yy]);
       }
       p.stroke(path, {
-        element: 'cliff', part: 'waterfall-rock', depth: o.depth + 0.01, size: Z, tone, chars: chooser('cliff', 0.5),
-        width: rows > 1 ? Z * 1.7 : undefined,
-        taper: (t) => 0.55 + 0.45 * (1 - t), noi: 0.9, dry, pressMin: 0.7, keep: (_x, y) => o.fade(y), blur: 0.15,
+        element: 'cliff', part: 'waterfall-rock', depth: o.depth + 0.01, size: Z * 0.85, tone: rng.range(0.3, 0.6), chars: rockChars,
+        noi: 0.6, dry: 0.3, pressMin: 0.5, keep: (_x, yy) => o.fade(yy), blur: 0.2,
       }, rng);
     }
   }
-  const z = S * 1.05;
-  const len = f.y1 - f.y0;
-  for (let c = 0; c < 2; c++) {
-    const off = (c * 2 - 1) * 0.46 * z;
-    const n = Math.floor(len / (z * 1.12));
-    const phase = rng.next();
-    const top = f.y0 + 0.004;
-    const bottom = f.y1 - 0.012;
-    for (let i = 0; i < n; i++) {
-      const y = top + ((i + phase) / n) * (bottom - top);
-      p.add({
-        x: f.x(y) + off, y, size: z * rng.range(0.94, 1.04), char: rng.weighted([['瀑', 0.74], ['泉', 0.26]] as const),
-        element: 'waterfall', part: 'waterfall', tone: rng.range(0.13, 0.18), depth: o.depth,
-        anim: Anim.Stream, p: [o.speed * (0.92 + 0.12 * c), top, bottom, o.path],
-      }, rng, 0);
+  const stops = [f.y0, ...f.ledges.filter((l) => l > f.y0 + 0.03 && l < f.y1 - 0.03), f.y1];
+  for (let d = 0; d + 1 < stops.length; d++) {
+    const top = stops[d] + 0.002;
+    const bottom = d + 2 < stops.length ? stops[d + 1] + 0.006 : stops[d + 1] - 0.01;
+    const streaks = 3 + rng.int(2);
+    for (let k = 0; k < streaks; k++) {
+      const u = rng.range(-0.7, 0.7);
+      const size = o.size * rng.range(0.7, 1);
+      const a = top + rng.range(0, 0.25) * (bottom - top);
+      const b = bottom - rng.range(0, 0.2) * (bottom - top);
+      if (b - a < 0.05) continue;
+      const tone = rng.range(0.08, 0.16);
+      const speed = o.speed * rng.range(0.85, 1.15);
+      for (let gy = a + rng.range(0, 1.5) * size; gy < b; gy += size * rng.range(0.95, 1.35)) {
+        p.add({
+          x: f.x(gy) + u * f.half(gy), y: gy, size: size * rng.range(0.92, 1.05), char: rng.weighted(FALL_CHARS),
+          element: 'waterfall', part: 'waterfall', tone: tone * rng.range(0.8, 1.15), depth: o.depth,
+          anim: Anim.Stream, p: [speed, a, b, o.path],
+        }, rng, 0);
+      }
     }
   }
 }
@@ -247,8 +296,9 @@ export function paintFall(
 /* ------------------------------------------------------------- mist, cloud */
 
 /**
- * Wisps of mist: long level strokes of pale 霧 and 煙 that drift sideways together. The
- * mist itself is mostly the paper the mountains fade into; these only show it moving.
+ * Wisps of mist: long level strokes of 霧 and 煙 that drift sideways together. The mist
+ * itself is the paper the mountains fade into, and the wisps are written in paper too:
+ * on bare paper they vanish, and where they cross a mountain they veil it and move on.
  */
 export function paintWisps(
   p: Painter, rng: Rng,
@@ -279,7 +329,7 @@ export function paintWisps(
       p.stroke(path, {
         element: o.element, part: o.element, depth: o.depth, size: o.size, tone: o.tone * rng.range(0.8, 1.15), chars,
         width: o.size * (o.element === 'cloud' ? 1.6 : 2.4), noi: 0.8, dry: 0.35, pressMin: 0.7, air: true, blur: 0.9,
-        ignoreCover: true, motion: () => drift,
+        ignoreCover: true, motion: () => drift, paint: Paint.Paper,
       }, rng);
     }
   }

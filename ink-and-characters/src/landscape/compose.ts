@@ -40,12 +40,9 @@ const D = {
   foothill: 0.38,
   mist1: 0.5,
   bank: 0.55,
-  cascadeBank: 0.58,
+  island: 0.58,
   ledge: 0.6,
-  cascade: 0.63,
   river: 0.65,
-  pool: 0.66,
-  mist2: 0.68,
   boat: 0.75,
   rock: 0.85,
   pine: 0.94,
@@ -70,7 +67,7 @@ interface Layout {
   farB: Hill[];
   banks: Hill[];
   ledge: Hill;
-  cascadeBank: Hill;
+  island: Hill;
   nearBanks: Hill[];
   boulders: Hill[];
   shores: { x0: number; x1: number; y: number; depth: number; scale: number }[];
@@ -79,8 +76,6 @@ interface Layout {
   pavilion: Building;
   house: Building;
   fall: Fall;
-  cascade: Fall;
-  cascadeX: number;
   river: River;
   riverForm: Form;
   boat: Boat;
@@ -182,9 +177,16 @@ function waterSpan(poly: readonly P[], y: number, x: number): [number, number] |
   return best;
 }
 
-/** Where a form thins into mist: fully kept above y0, gone below y1, the edge wavering with x. */
-function mistFade(vn: ValueNoise, y0: number, y1: number, salt: number): Keep {
-  return (x, y) => 1 - smoothstep(y0, y1, y + 0.05 * (vn.noise(x * 5 + salt, salt * 0.7) - 0.47));
+/**
+ * Where a form thins into mist: fully kept above y0, gone below y1. The edge rises into
+ * the valleys and runs down the ridges in long tongues that differ from form to form,
+ * so no two bases are cut at one height. `amp` scales the tongues (small for banks).
+ */
+function mistFade(vn: ValueNoise, y0: number, y1: number, salt: number, amp = 1): Keep {
+  return (x, y) => {
+    const n = 0.1 * (vn.noise(x * 3.5 + salt, salt * 0.7) - 0.47) + 0.04 * (vn.noise(x * 13 + salt * 2.3, salt + 0.5) - 0.47);
+    return 1 - smoothstep(y0, y1, y + amp * n);
+  };
 }
 
 function hill(world: World, name: string, m: Mount, depth: number, keep: Keep, fill: Omit<Fill, 'keep'> | null): Hill {
@@ -210,7 +212,7 @@ function landmarks(L: Layout, fallBottom: number): Landmarks {
       y1: fallBottom,
       xs: Array.from({ length: FALL_SAMPLES }, (_, i) => f.x(f.y0 + ((fallBottom - f.y0) * i) / (FALL_SAMPLES - 1))),
     },
-    cascade: { x: L.cascadeX, y0: L.cascade.y0, y1: L.cascade.y1 },
+    riverHead: { x: L.river.centre[0][0], y: L.river.centre[0][1] - 0.012 },
     boat: { x: L.boatAt[0], y: L.boatAt[1] },
     seal: L.seal,
   };
@@ -244,25 +246,45 @@ function layout(world: World, vn: ValueNoise, r: Rng): Layout {
   const f = a[1] !== b[1] ? clamp((target - b[1]) / (a[1] - b[1])) : 0;
   const hero = { x: b[0] + (a[0] - b[0]) * f + HERO_SIZE * 0.25, y: target + HERO_SIZE * 0.2, size: HERO_SIZE };
 
-  // The falls drop from a cleft in the right flank and vanish behind the shoulder or into mist.
+  // The falls drop from a cleft in the right flank in two or three stages. At each ledge
+  // the water narrows over the lip and comes down a little to one side; the channel
+  // wanders and widens as it goes, and vanishes behind the shoulder or into mist.
   const fallTop = r.range(0.4, 0.46);
   let k = apexI;
   while (k < L0.length - 1 && L0[k][1] < fallTop) k++;
   const xTop = L0[k][0] - r.range(0.05, 0.08);
-  const ph = r.range(0, Math.PI * 2);
-  const fallX = (y: number) => xTop + 0.04 * (y - fallTop) + 0.004 * Math.sin(31 * y + ph);
-  const fallF = makeFall(fallX, fallTop, 0.9, 0.0042, 0.0058);
+  const ph = r.range(0, 100);
+  const drops = 2 + r.int(2);
+  const ledges = Array.from({ length: drops - 1 }, (_, j) => fallTop + (0.3 * (j + 1 + r.range(-0.15, 0.15))) / drops);
+  const shifts = ledges.map(() => r.range(0.005, 0.011) * (r.chance(0.5) ? 1 : -1));
+  const fallX = (y: number) => {
+    let x = xTop + 0.03 * (y - fallTop) + 0.008 * (vn.noise(y * 12, ph) - 0.47);
+    ledges.forEach((l, j) => (x += shifts[j] * smoothstep(l - 0.002, l + 0.014, y)));
+    return x;
+  };
+  const fallHalf = (y: number) => {
+    let w = (0.0036 + 0.004 * clamp((y - fallTop) / 0.4)) * (0.8 + 0.45 * vn.noise(y * 25, ph + 7));
+    for (const l of ledges) w *= 1 - 0.45 * smoothstep(l - 0.014, l, y) * (1 - smoothstep(l + 0.002, l + 0.03, y));
+    return w;
+  };
+  const fallF = makeFall(fallX, fallHalf, fallTop, 0.9, ledges);
   world.add('falls', D.fall, fallF.poly, null);
+  world.reserve(D.fall, (x, y) => {
+    if (y < fallTop - 0.012 || y > 0.92) return 1;
+    const h = fallHalf(y);
+    const k = smoothstep(fallTop - 0.012, fallTop + 0.004, y);
+    return 1 - k * (1 - smoothstep(h * 0.8, h * 2.6 + 0.004, Math.abs(x - fallX(y))));
+  });
 
   const shoulders = [
     hill(world, 'shoulder-l', mountain(vn, r, {
       cx: 0.29 + r.range(-0.03, 0.03), base: 0.88, wid: 0.36, hei: r.range(0.33, 0.38), seed: seed(),
       layers: 8, reso: 60, pow: 1.1, amp: 0.6, apex: r.range(-0.25, 0.1), skirt: 0.06,
-    }), D.shoulder, mistFade(vn, 0.8, 0.94, 2.2), { top: 0.5, bottom: 0.88, rock: 0.45, earth: 0.45, ink: 0.06 }),
+    }), D.shoulder, mistFade(vn, 0.78, 0.94, 2.2, 1.6), { top: 0.5, bottom: 0.88, rock: 0.45, earth: 0.45, ink: 0.06 }),
     hill(world, 'shoulder-r', mountain(vn, r, {
       cx: 0.72 + r.range(-0.03, 0.03), base: 0.9, wid: 0.36, hei: r.range(0.29, 0.34), seed: seed(),
       layers: 8, reso: 60, pow: 1.1, amp: 0.6, apex: r.range(-0.1, 0.25), skirt: 0.06,
-    }), D.shoulder + 0.01, mistFade(vn, 0.8, 0.94, 3.1), { top: 0.56, bottom: 0.9, rock: 0.45, earth: 0.45, ink: 0.06 }),
+    }), D.shoulder + 0.01, mistFade(vn, 0.82, 0.95, 3.1, 1.6), { top: 0.56, bottom: 0.9, rock: 0.45, earth: 0.45, ink: 0.06 }),
   ];
 
   const foothills: Hill[] = [];
@@ -273,7 +295,9 @@ function layout(world: World, vn: ValueNoise, r: Rng): Layout {
       cx: -0.05 + (1.1 * (j + r.range(0.3, 0.7))) / nF, base, wid: r.range(0.3, 0.42), hei: r.range(0.13, 0.18), seed: seed(),
       layers: 6, reso: 50, pow: 1, amp: 0.7, apex: r.range(-0.3, 0.3), skirt: 0.05,
     });
-    foothills.push(hill(world, `foothill-${j}`, m, D.foothill + 0.006 * r.int(5) + 0.001 * j, mistFade(vn, 0.9, 1.0, 5 + j), {
+    // Each foothill sinks into the mist at its own height (from noise, not the layout's stream).
+    const sink = 0.07 * (vn.noise(j * 3.7, 11.3) - 0.5);
+    foothills.push(hill(world, `foothill-${j}`, m, D.foothill + 0.006 * r.int(5) + 0.001 * j, mistFade(vn, 0.9 + sink, 1.0 + sink, 5 + j, 1.8), {
       top: base - m.hei, bottom: base, rock: 0.35, earth: 0.5, ink: 0.05,
     }));
   }
@@ -313,25 +337,22 @@ function layout(world: World, vn: ValueNoise, r: Rng): Layout {
     }, 0.8, mistFade(vn, 0.66, 0.8, 8.8 + s), 0.24);
   });
 
-  // The lower cascade comes over a bank below the mist and feeds the river.
-  const cascadeX = fallX(0.86) + r.range(-0.03, 0);
-  const cbM = flatMount(vn, r, { cx: cascadeX + r.range(-0.02, 0.02), base: 1.21, wid: 0.34, hei: 0.068, seed: seed(), layers: 5, plateau: 0.78 });
-  const cascadeBank = hill(world, 'cascade-bank', cbM, D.cascadeBank, mistFade(vn, 1.19, 1.25, 4.1), {
+  // Below the mist an island stands in the water, and the river comes out from its foot.
+  const headX = fallX(0.86) + r.range(-0.03, 0);
+  const isM = flatMount(vn, r, { cx: headX + r.range(-0.02, 0.02), base: 1.21, wid: 0.34, hei: 0.068, seed: seed(), layers: 5, plateau: 0.78 });
+  const island = hill(world, 'island', isM, D.island, mistFade(vn, 1.19, 1.25, 4.1, 0.4), {
     top: 1.13, bottom: 1.21, rock: 0.3, earth: 0.45, ink: 0.05, foot: 0.55,
   });
-  const cTop = ridgeAt(cbM.layers[0], cascadeX);
-  const cascade = makeFall(() => cascadeX, (cTop === cTop ? cTop : 1.14) + 0.002, 1.215, 0.0052, 0.0064);
-  world.add('cascade', D.cascade, cascade.poly, null);
 
   const bankFill = (m: Mount): Omit<Fill, 'keep'> => ({ top: m.base - m.hei, bottom: m.base, rock: 0.3, earth: 0.45, ink: 0.05, foot: 0.5 });
   const leftM = flatMount(vn, r, { cx: r.range(0, 0.06), base: 1.15, wid: 0.28, hei: 0.06, seed: seed(), plateau: 0.8 });
   const rightM = flatMount(vn, r, { cx: r.range(0.84, 0.9), base: 1.13, wid: 0.3, hei: 0.08, seed: seed(), plateau: 0.85 });
   const banks = [
-    hill(world, 'bank-l', leftM, D.bank, mistFade(vn, 1.12, 1.17, 6.1), bankFill(leftM)),
-    hill(world, 'bank-r', rightM, D.bank + 0.01, mistFade(vn, 1.1, 1.15, 6.6), bankFill(rightM)),
+    hill(world, 'bank-l', leftM, D.bank, mistFade(vn, 1.12, 1.17, 6.1, 0.4), bankFill(leftM)),
+    hill(world, 'bank-r', rightM, D.bank + 0.01, mistFade(vn, 1.1, 1.15, 6.6, 0.4), bankFill(rightM)),
   ];
   const ledgeM = flatMount(vn, r, { cx: r.range(0.17, 0.24), base: 1.17, wid: 0.22, hei: 0.05, seed: seed(), plateau: 0.7 });
-  const ledge = hill(world, 'ledge', ledgeM, D.ledge, mistFade(vn, 1.15, 1.2, 6.9), bankFill(ledgeM));
+  const ledge = hill(world, 'ledge', ledgeM, D.ledge, mistFade(vn, 1.15, 1.2, 6.9, 0.4), bankFill(ledgeM));
 
   // A pavilion on the ledge's level top, a small house beside it.
   const pv = ledgeM.flat.length >= 2 ? ledgeM.flat[Math.floor(ledgeM.flat.length / 2)] : highest(ledgeM.layers[0]);
@@ -345,8 +366,8 @@ function layout(world: World, vn: ValueNoise, r: Rng): Layout {
   // The river zig-zags toward the viewer, widening as it comes.
   const jit = () => r.range(-0.025, 0.025);
   const rv = makeRiver([
-    [cascadeX, 1.205],
-    [cascadeX - 0.1 + jit(), 1.255],
+    [headX, 1.215],
+    [headX - 0.1 + jit(), 1.26],
     [0.33 + jit(), 1.3],
     [0.24 + jit(), 1.36],
     [0.36 + jit(), 1.43],
@@ -401,14 +422,14 @@ function layout(world: World, vn: ValueNoise, r: Rng): Layout {
       cx, base, wid, hei, seed: seed(), layers: 6, reso: 90, apex: clamp((crest - cx) / wid, -0.4, 0.4),
       plateau: r.chance(0.3) ? r.range(0.9, 0.97) : undefined, freq: wid / 0.4,
     });
-    nearBanks.push(hill(world, `bank-${j}`, m, depth, mistFade(vn, base - 0.012, base + 0.035, 9.1 + j), bankFill(m)));
+    nearBanks.push(hill(world, `bank-${j}`, m, depth, mistFade(vn, base - 0.012, base + 0.035, 9.1 + j, 0.3), bankFill(m)));
     const sw = r.range(0.12, 0.2);
     const sb = base + r.range(0.01, 0.018);
     const sm2 = flatMount(vn, r, {
       cx: tip + side * sw * 0.5, base: sb, wid: sw, hei: hei * r.range(0.45, 0.6), seed: seed(), layers: 5,
       apex: -side * r.range(0, 0.15),
     });
-    nearBanks.push(hill(world, `spur-${j}`, sm2, depth + 0.004, mistFade(vn, sb - 0.01, sb + 0.03, 9.6 + j), bankFill(sm2)));
+    nearBanks.push(hill(world, `spur-${j}`, sm2, depth + 0.004, mistFade(vn, sb - 0.01, sb + 0.03, 9.6 + j, 0.3), bankFill(sm2)));
     tips.push({ x: tip, base: sb, side, depth: depth + 0.006, scale: 0.6 + 0.5 * clamp((base - 1.25) / 0.4) });
     shores.push({
       x0: side < 0 ? tip - 0.22 : tip - 0.1, x1: side < 0 ? tip + 0.1 : tip + 0.22,
@@ -462,8 +483,8 @@ function layout(world: World, vn: ValueNoise, r: Rng): Layout {
   world.add('seal', D.paper, [[seal.x - sq, seal.y - sq], [seal.x + sq, seal.y - sq], [seal.x + sq, seal.y + sq], [seal.x - sq, seal.y + sq]], null);
 
   return {
-    hero, summit, shoulders, foothills, farA, farB, banks, ledge, cascadeBank, nearBanks, boulders, shores, rocks, pines,
-    pavilion, house, fall: fallF, cascade, cascadeX, river: rv, riverForm, boat: bt, boatAt, moon, birds, seal,
+    hero, summit, shoulders, foothills, farA, farB, banks, ledge, island, nearBanks, boulders, shores, rocks, pines,
+    pavilion, house, fall: fallF, river: rv, riverForm, boat: bt, boatAt, moon, birds, seal,
   };
 }
 
@@ -568,7 +589,7 @@ function paint(p: Painter, L: Layout, rng: (label: string) => Rng, fallBottom: n
       paintMount(p, r, h.m, h.form, {
         element: 'cliff', part: 'foreground-rock', depth: h.depth, chars: chooser('cliff', 0.55),
         line: { size: 0.0036, tone: 0.95, width: 0.008 },
-        tex: { n: 70, len: 0.15, dis: flanks(0.15, 0.3), size: 0.0032, tone: [0.5, 0.9] },
+        tex: { n: 70, len: 0.15, dis: flanks(0.15, 0.3), size: 0.0032, tone: [0.6, 1] },
         shade: { share: 0.5, amount: 0.05, radius: 0.008 },
       });
     }
@@ -579,7 +600,7 @@ function paint(p: Painter, L: Layout, rng: (label: string) => Rng, fallBottom: n
       paintMount(p, r, h.m, h.form, {
         element: 'cliff', part: 'bank', depth: h.depth, chars: chooser('cliff', 0.5),
         line: { size: 0.0028, tone: 0.92, width: 0.0052 },
-        tex: { n: 14, len: 0.15, dis: flanks(0.15, 0.3), size: 0.0026, tone: [0.45, 0.85] },
+        tex: { n: 14, len: 0.15, dis: flanks(0.15, 0.3), size: 0.0026, tone: [0.55, 0.95] },
         shade: { share: 0.5, amount: 0.04, radius: 0.005 },
       });
     }
@@ -595,8 +616,8 @@ function paint(p: Painter, L: Layout, rng: (label: string) => Rng, fallBottom: n
         element: 'cliff', part: 'bank', depth: h.depth, chars: chooser('cliff', 0.55), keep: h.keep,
         line: { size: lerp(0.0026, 0.0031, t), tone: lerp(0.88, 0.95, t), width: lerp(0.0046, 0.0062, t) },
         tex: {
-          n: Math.max(12, Math.round(lerp(40, 70, t) * Math.min(1.4, (u1 - u0) * h.m.wid / 0.35))), len: 0.25,
-          dis: (rr) => rr.range(u0, u1), size: lerp(0.0024, 0.0029, t), tone: [0.4, 0.8],
+          n: Math.max(10, Math.round(lerp(26, 48, t) * Math.min(1.4, (u1 - u0) * h.m.wid / 0.35))), len: 0.25,
+          dis: (rr) => rr.range(u0, u1), size: lerp(0.0024, 0.0029, t), tone: [0.5, 0.9],
         },
         foot: { size: lerp(0.0026, 0.0031, t), tone: 0.6, scale: lerp(0.8, 1, t) },
         shade: { share: 0.3, amount: 0.03, radius: 0.007, maxLayer: 2.5 },
@@ -612,45 +633,26 @@ function paint(p: Painter, L: Layout, rng: (label: string) => Rng, fallBottom: n
   L.boat.draw(p, rng('boat'));
   paintRiver(p, rng('river'), L.river, L.riverForm.id, D.river, L.boatAt);
 
-  // The middle distance: the pool and the cascade's lips, buildings, groves, then the banks.
+  // The middle distance: buildings, groves, then the banks.
   {
     const r = rng('middle');
-    for (let k = 0; k < 5; k++) {
-      const x = L.cascadeX + r.range(-0.02, 0.02);
-      const y = L.cascade.y1 + r.range(-0.004, 0.008);
-      const s = 0.0045;
-      if (p.solid.tryAdd(x, y, s * 0.4)) {
-        p.add({
-          x, y, size: s, char: '泉', element: 'waterfall', part: 'pool', tone: 0.32, depth: D.pool,
-          anim: Anim.Bob, p: [0.0004, 0.4, r.next() * 6.28, 0.02],
-        }, r, 4);
-      }
-    }
-    paintFall(p, r, L.cascade, {
-      depth: D.cascade, size: 0.0058, lip: 0.003, path: 0, speed: 0.03,
-      fade: (y) => smoothstep(L.cascade.y0 - 0.006, L.cascade.y0 + 0.01, y),
-    });
     L.pavilion.draw(p, r);
     L.house.draw(p, r);
     groves(p, r, L.banks[1], { n: 7, hei: [0.03, 0.05], size: 0.0026, tone: 0.8, salt: 1.1 });
     groves(p, r, L.banks[0], { n: 3, hei: [0.025, 0.04], size: 0.0026, tone: 0.8, salt: 2.1 });
     groves(p, r, L.ledge, { n: 2, hei: [0.03, 0.04], size: 0.0026, tone: 0.85, salt: 3.1 });
-    for (const h of [L.ledge, L.cascadeBank, ...L.banks]) {
+    for (const h of [L.ledge, L.island, ...L.banks]) {
       const b = bounds(h.m.layers[0]);
       paintShore(p, r, { x0: b.x0 - 0.03, x1: b.x1 + 0.04, y: h.m.base + 0.001, depth: h.depth + 0.001, size: 0.0022, n: 3 + r.int(3), tone: 0.45 });
       paintMount(p, r, h.m, h.form, {
         element: 'cliff', part: 'bank', depth: h.depth, chars: chooser('cliff', 0.55), keep: h.keep,
         line: { size: 0.0027, tone: 0.9, width: 0.0048 },
-        tex: { n: 40, len: 0.3, size: 0.0025, tone: [0.35, 0.75] },
+        tex: { n: 28, len: 0.3, size: 0.0025, tone: [0.45, 0.85] },
         foot: { size: 0.0028, tone: 0.55, scale: 0.8 },
         shade: { share: 0.4, amount: 0.035, radius: 0.006 },
       });
     }
   }
-  paintWisps(p, rng('mist-2'), {
-    element: 'mist', y0: 1.22, y1: 1.3, x0: -0.05, x1: 1.05, n: 5, depth: D.mist2, size: 0.006, tone: 0.07,
-    len: [0.15, 0.3], speed: -0.004, lo: -0.1, hi: 1.1,
-  });
 
   // The massif: foothills, shoulders, the falls and the summit, each with its trees.
   const peak = peakChars(heroP);
@@ -661,7 +663,7 @@ function paint(p: Painter, L: Layout, rng: (label: string) => Rng, fallBottom: n
       paintMount(p, r, h.m, h.form, {
         element: 'mountain', part: 'main-peak', depth: h.depth, chars: peak, keep: h.keep,
         line: { size: 0.0027, tone: 0.85, width: 0.005 },
-        tex: { n: 55, size: 0.0025, tone: [0.35, 0.75] },
+        tex: { n: 55, size: 0.0025, tone: [0.5, 0.9] },
         foot: { size: 0.0026, tone: 0.5, scale: 0.8 },
         shade: { share: 0.35, amount: 0.035, radius: 0.006 },
       });
@@ -677,13 +679,13 @@ function paint(p: Painter, L: Layout, rng: (label: string) => Rng, fallBottom: n
       paintMount(p, r, h.m, h.form, {
         element: 'mountain', part: 'main-peak', depth: h.depth, chars: peak, keep: h.keep,
         line: { size: 0.0028, tone: 0.9, width: 0.0058 },
-        tex: { n: 120, size: 0.0025, tone: [0.4, 0.8] },
+        tex: { n: 120, size: 0.0025, tone: [0.55, 0.95] },
         shade: { share: 0.35, amount: 0.04, radius: 0.006 },
       });
     });
   }
   paintFall(p, rng('falls'), { ...L.fall, y1: fallBottom }, {
-    depth: D.fall, size: 0.005, lip: 0.003, path: 1, speed: 0.03,
+    depth: D.fall, size: 0.0034, lip: 0.0026, path: 1, speed: 0.03,
     fade: (y) => smoothstep(L.fall.y0 - 0.004, L.fall.y0 + 0.012, y) * (1 - smoothstep(fallBottom - 0.08, fallBottom, y)),
   });
   {
@@ -695,7 +697,7 @@ function paint(p: Painter, L: Layout, rng: (label: string) => Rng, fallBottom: n
     paintMount(p, r, L.summit.m, L.summit.form, {
       element: 'mountain', part: 'main-peak', depth: D.summit, chars: peak, keep: L.summit.keep,
       line: { size: 0.0029, tone: 0.95, width: 0.0068 },
-      tex: { n: 280, size: 0.0026, tone: [0.45, 0.85] },
+      tex: { n: 280, size: 0.0026, tone: [0.6, 1] },
       shade: { share: 0.35, amount: 0.05, radius: 0.006 },
       blur: 0.1,
     });
@@ -718,30 +720,39 @@ function paint(p: Painter, L: Layout, rng: (label: string) => Rng, fallBottom: n
       const cy = r.range(0.5, 0.64);
       paintWisps(p, r, {
         element: 'cloud', y0: cy, y1: cy + 0.01, x0: cx - 0.01, x1: cx + 0.01, n: 1, depth: D.cloud, size: 0.0045,
-        tone: 0.14, len: [0.12, 0.2], speed: r.range(0.002, 0.004) * (left ? -1 : 1),
+        tone: 0.45, len: [0.12, 0.2], speed: r.range(0.002, 0.004) * (left ? -1 : 1),
         lo: left ? cx - 0.25 : cx - 0.1, hi: left ? cx + 0.1 : cx + 0.25,
       });
     }
   }
   paintWisps(p, rng('mist-1'), {
-    element: 'mist', y0: 0.83, y1: 1.02, x0: -0.05, x1: 1.05, n: 9, depth: D.mist1, size: 0.0065, tone: 0.07,
+    element: 'mist', y0: 0.76, y1: 0.96, x0: -0.05, x1: 1.05, n: 10, depth: D.mist1, size: 0.0065, tone: 0.42,
     len: [0.18, 0.42], speed: 0.0055, lo: -0.1, hi: 1.1,
   });
 }
 
+/**
+ * The inscription, written rather than set: each column starts wet, with a little bleed,
+ * and dries as it goes down; the column drifts off its line, and the characters vary in
+ * size, spacing and lean as a hand's do.
+ */
 function placeInscription(p: Painter, rng: Rng): void {
   const lines = dictionary.inscription.lines;
   const size = 0.024;
   const top = 0.205;
   lines.forEach((line, col) => {
-    const x = 0.917 - col * 0.044;
+    let x = 0.917 - col * 0.044;
+    let y = top + rng.range(0, 0.25) * size * col;
+    const drift = rng.range(-0.0007, 0.0007);
     [...line].forEach((ch, i) => {
-      const s = size * rng.range(0.94, 1.05);
+      const s = size * rng.range(0.9, 1.08);
       p.add({
-        x: x + rng.range(-0.0015, 0.0015), y: top + i * size * 1.08 + s / 2, size: s, char: ch,
-        element: 'inscription', part: 'inscription', tone: 0.86, depth: D.paper, blur: 0,
-        p: [col * 5 + i, 0, 0, 0],
-      }, rng, 1.5);
+        x: x + rng.range(-0.0025, 0.0025), y: y + s / 2, size: s, char: ch,
+        element: 'inscription', part: 'inscription', tone: clamp(0.96 - 0.07 * i * rng.range(0.7, 1.3)), depth: D.paper,
+        blur: 0, bleed: i === 0 ? rng.range(0.35, 0.5) : rng.range(0.04, 0.16), p: [col * 5 + i, 0, 0, 0],
+      }, rng, 3);
+      x += drift + rng.range(-0.0006, 0.0006);
+      y += s * rng.range(1.0, 1.14);
     });
   });
 }
