@@ -196,7 +196,7 @@ export function composeScene(seed: string): Scene {
   placeBoat(ctx, L, rng('boat'));
   paintRocks(ctx, L.foreground, {
     part: 'foreground-rock', element: 'cliff', depth: 0.85, size: 0.0155, ink: 1, blur: 0, cun: 'axe',
-    moss: () => 0.3, share: () => 0.55, fade: () => 1, skip: () => false, flank: 0.6, reach: 1.1,
+    moss: () => 0.3, share: () => 0.55, fade: () => 1, skip: () => false, flank: 0.6, reach: 1.1, foot: 0.35,
   }, rng('foreground'));
   placeRiver(ctx, L, rng('river'));
   placePavilion(ctx, L, rng('pavilion'));
@@ -205,7 +205,7 @@ export function composeScene(seed: string): Scene {
     part: 'bank', element: 'cliff', depth: 0.6, size: 0.0118, ink: 0.9, blur: 0.1, cun: 'strata',
     moss: () => 0.16, share: () => 0.55,
     fade: (_x, y) => 1 - smoothstep(1.27, 1.36, y),
-    skip: (x, y) => nearCascade(L, x, y), flank: 0.2, reach: 0.4,
+    skip: (x, y) => nearCascade(L, x, y), flank: 0.2, reach: 0.4, foot: 0,
   }, rng('banks'));
   placeFalls(ctx, L, rng('falls'));
   // The main peak is built from the mountain row, and 山 dominates around the landing.
@@ -215,7 +215,7 @@ export function composeScene(seed: string): Scene {
     share: (x, y) => (Math.hypot(x - hero.x, y - hero.y) < 0.07 ? 0.92 : 0.62),
     fade: (x, y) => 1 - smoothstep(0.78, 0.97, y + 0.035 * noise.n(x * 7 + 0.5, 3.3)),
     skip: (x, y) => y > L.fallTop - 0.006 && y < L.fallBottom && Math.abs(x - L.fallX(y)) < 0.0095 + 0.004,
-    flank: 0.25, reach: 0.32,
+    flank: 0.25, reach: 0.32, foot: 0.3,
   }, rng('peak'));
   placeRange(ctx, L.farB, false, rng('far-b'));
   placeRange(ctx, L.farA, true, rng('far-a'));
@@ -651,6 +651,8 @@ interface RockStyle {
   flank: number;
   /** How far below the crest texture and wash carry before the form dissolves, in form heights. */
   reach: number;
+  /** Share of texture and wash left far below the crest: 0 lets the form dissolve into mist. */
+  foot: number;
 }
 
 function paintRocks(ctx: Ctx, ms: readonly Mound[], st: RockStyle, rng: Rng): void {
@@ -729,7 +731,7 @@ function paintRocks(ctx: Ctx, ms: readonly Mound[], st: RockStyle, rng: Rng): vo
   const tbody = (m: Mound, x: number, y: number) => Math.exp(-Math.max(0, (y - capY(m, x)) / m.h) / (st.reach * 2.4));
   const sep = (i: number, m: Mound, x: number, y: number) => {
     const sh = shade(clamp((x - m.cx) / m.w, -1, 1));
-    const d = ((0.16 + 0.84 * sh) * lerp(0.3, 1, tbody(m, x, y)) + 0.35 * crevice(ms, i, x, y, 2.2 * S)) * st.fade(x, y);
+    const d = ((0.16 + 0.84 * sh) * lerp(st.foot, 1, tbody(m, x, y)) + 0.35 * crevice(ms, i, x, y, 2.2 * S)) * st.fade(x, y);
     const k = hemp ? d : d * 2.2;
     return k < 0.1 ? 0 : (S * (hemp ? 1.1 : 0.95)) / Math.sqrt(Math.min(1, k));
   };
@@ -746,7 +748,9 @@ function paintRocks(ctx: Ctx, ms: readonly Mound[], st: RockStyle, rng: Rng): vo
         // Earth banks are layered: strokes run along the slope, parallel to the crest.
         const e = S * 0.5;
         const dy = (capY(m, x + e) - capY(m, x - e)) / (2 * e);
-        const g = dy === dy ? dy : 0;
+        // Folded-ribbon strokes stay near level even where the crest falls away steeply,
+        // or the sides of a bank stack into columns.
+        const g = dy === dy ? clamp(dy, -0.45, 0.45) : 0;
         const ty = slant * g + 0.12 * noise.n(x * 70 + 0.3, y * 70 + m.id + 0.5);
         const l = Math.hypot(1, ty);
         x += (slant / l) * 0.8 * S;
@@ -828,7 +832,7 @@ function paintRocks(ctx: Ctx, ms: readonly Mound[], st: RockStyle, rng: Rng): vo
     if (f < 0.05) return 0;
     const m = ms[i];
     const u = clamp((x - m.cx) / m.w, -1, 1);
-    const w = smoothstep(0.3, 0.95, shade(u)) * lerp(0.15, 1, tbody(m, x, y)) + 0.7 * crevice(ms, i, x, y, 1.8 * S);
+    const w = smoothstep(0.3, 0.95, shade(u)) * lerp(st.foot * 0.5, 1, tbody(m, x, y)) + 0.7 * crevice(ms, i, x, y, 1.8 * S);
     if (w * f < 0.1 || occluded(ctx, x, y, st.depth)) return 0;
     const grain = 1 + 0.3 * noise.n(x * 90 + 0.5, y * 90 + m.id + 0.5);
     last = Math.min(1, w * grain) * f;
@@ -1223,8 +1227,8 @@ function placeBirds(ctx: Ctx, L: Layout, rng: Rng): void {
 /** Mist is mostly empty paper; a few pale 霧 and 煙 drift through it to show the air moving. */
 function placeMist(ctx: Ctx, _L: Layout, rng: Rng): void {
   const bands = [
-    { y0: 0.84, y1: 1.04, tone: 0.075, density: 0.24, speed: 0.0055, depth: 0.5 },
-    { y0: 1.22, y1: 1.3, tone: 0.065, density: 0.18, speed: -0.004, depth: 0.72 },
+    { y0: 0.84, y1: 1.04, tone: 0.06, density: 0.8, speed: 0.0055, depth: 0.5 },
+    { y0: 1.22, y1: 1.3, tone: 0.055, density: 0.6, speed: -0.004, depth: 0.72 },
   ];
   const noise = ctx.noise;
   for (const b of bands) {
@@ -1232,7 +1236,9 @@ function placeMist(ctx: Ctx, _L: Layout, rng: Rng): void {
       x0: -0.08, x1: 1.08, y0: b.y0, y1: b.y1, size: 0.015, floor: 0.12,
       ink: (x, y) => {
         const lens = Math.sin((Math.PI * (y - b.y0)) / (b.y1 - b.y0));
-        return b.density * lens * (0.4 + 1.2 * smoothstep(-0.3, 0.5, noise.n(x * 5 + 0.3, y * 18 + b.depth * 10 + 0.5)));
+        // Mist gathers in long level wisps with bare paper between them; an even
+        // scatter of pale glyphs reads as speckle at full view.
+        return b.density * lens * smoothstep(0.05, 0.6, noise.n(x * 4 + 0.3, y * 24 + b.depth * 10 + 0.5));
       },
       place: (x, y) => {
         add(ctx, {
