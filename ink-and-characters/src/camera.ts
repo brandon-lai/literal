@@ -13,6 +13,9 @@ export const MAX_ZOOM = 64;
 
 export const FULL: Cam = { x: W / 2, y: H / 2, w: 1 };
 
+/** A visible width held to the zoom range. */
+export const clampW = (w: number): number => Math.min(1 / MIN_ZOOM, Math.max(1 / MAX_ZOOM, w));
+
 /** Pixels per world unit at zoom 1: the whole painting, contained, inside the margins. */
 export function fitScale(width: number, height: number, margin = 0): number {
   return Math.min((width - 2 * margin) / W, (height - 2 * margin) / H);
@@ -23,7 +26,7 @@ export function fitScale(width: number, height: number, margin = 0): number {
  * on any axis where it is still smaller.
  */
 export function clampCam(c: Cam, width: number, height: number, fit: number): Cam {
-  const w = Math.min(1 / MIN_ZOOM, Math.max(1 / MAX_ZOOM, c.w));
+  const w = clampW(c.w);
   const scale = fit / w;
   const halfW = width / (2 * scale);
   const halfH = height / (2 * scale);
@@ -107,7 +110,7 @@ export function ramp(f: number, a: number, b: number): number {
 
 /** Zoom by `factor` about a point given in world units, keeping that point under the cursor. */
 export function zoomAbout(c: Cam, factor: number, px: number, py: number): Cam {
-  const w = Math.min(1 / MIN_ZOOM, Math.max(1 / MAX_ZOOM, c.w / factor));
+  const w = clampW(c.w / factor);
   const k = w / c.w;
   return { x: px + (c.x - px) * k, y: py + (c.y - py) * k, w };
 }

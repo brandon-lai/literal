@@ -2,9 +2,9 @@ import './styles/tokens.css';
 import './styles/app.css';
 import coverUrl from './assets/glyphs/cover.png';
 import msdfUrl from './assets/glyphs/msdf.png';
-import { clampCam, FULL, MAX_ZOOM, zoomAbout, type Cam } from './camera';
+import { clampCam, clampW, FULL, MAX_ZOOM, zoomAbout, type Cam } from './camera';
 import { attach } from './interact';
-import { charAt } from './landscape/anim';
+import { charAt, pose, type Pose } from './landscape/anim';
 import { H, type Glyph, type Scene } from './landscape/types';
 import { pick } from './pick';
 import { frameHash, loadBitmap } from './render/gl';
@@ -52,6 +52,7 @@ export interface InkHook {
   renderAt(t: number): string;
   /** Start the record take again from t = 0 (record mode). */
   play(): void;
+  /** Draw the current frame again and hash it (a ?t= frame hashes the same as renderAt). */
   hash(): string;
   cam(): Cam;
   setCam(c: Partial<Cam>): void;
@@ -61,6 +62,8 @@ export interface InkHook {
   drawn(): readonly Glyph[];
   /** The glyph under a point in CSS pixels of the viewport, as hover would find it. */
   pickAt(x: number, y: number, slopPx?: number): { index: number; char: string; part: string } | null;
+  /** Where drawn glyph `i` is at the current time, after drift, falls and sway, in world units. */
+  poseOf(i: number): (Pose & { char: string }) | null;
   /** World position of a glyph right now, in viewport CSS pixels. */
   toScreen(wx: number, wy: number): { x: number; y: number };
   frames: number[];
@@ -204,6 +207,26 @@ async function boot(): Promise<void> {
 
   const setCam = (c: Cam) => {
     cam = clampCam(c, stage.cssW, stage.cssH, fitCss());
+  };
+
+  // A continuous zoom (wheel ticks under a pointer that stays put, or one pinch) holds the
+  // world point it began on. Each step puts that point under the pointer at the new width and
+  // only then clamps, so where the clamp must centre a painting still smaller than the screen
+  // the point drifts for a moment and comes back, rather than being lost for the gesture.
+  interface Grip {
+    x: number;
+    y: number;
+    w: number;
+    sx: number;
+    sy: number;
+    cam: Cam;
+  }
+  let wheelGrip: Grip | null = null;
+  let pinchGrip: Grip | null = null;
+  const gripAt = (sx: number, sy: number): Grip => ({ ...toWorld(cam, sx, sy), w: cam.w, sx, sy, cam });
+  const holdGrip = (g: Grip, w: number, sx: number, sy: number) => {
+    setCam({ x: g.x - ((sx - stage.cssW / 2) * w) / fitCss(), y: g.y - ((sy - stage.cssH / 2) * w) / fitCss(), w });
+    g.cam = cam;
   };
 
   function install(s: Scene): void {
@@ -397,7 +420,11 @@ async function boot(): Promise<void> {
       frames.length = 0;
       wake();
     },
-    hash: () => frameHash(gl),
+    hash() {
+      // Once a frame is composited the drawing buffer reads back as cleared, so draw it again.
+      draw(performance.now());
+      return frameHash(gl);
+    },
     cam: () => ({ ...cam }),
     setCam(c) {
       anim = null;
@@ -423,6 +450,10 @@ async function boot(): Promise<void> {
     pickAt(x, y, slopPx = 4) {
       const i = pickAtCss(x, y, slopPx);
       return i < 0 ? null : { index: i, char: charAt(drawn[i], timeNow()), part: drawn[i].part };
+    },
+    poseOf(i) {
+      const g = drawn[i];
+      return g && scene ? { ...pose(g, timeNow(), scene.landmarks), char: charAt(g, timeNow()) } : null;
     },
     toScreen: (wx, wy) => toScreen(cam, wx, wy),
     frames,
@@ -472,12 +503,24 @@ async function boot(): Promise<void> {
       },
       zoom(factor, x, y, animated) {
         card.hide();
-        const p = toWorld(cam, x, y);
-        if (animated) animateTo(zoomAbout(anim ? anim.to : cam, factor, p.x, p.y), p);
-        else {
+        if (animated) {
+          const p = toWorld(cam, x, y);
+          animateTo(zoomAbout(anim ? anim.to : cam, factor, p.x, p.y), p);
+        } else {
           anim = null;
-          setCam(zoomAbout(cam, factor, p.x, p.y));
+          const g = wheelGrip;
+          wheelGrip = g && g.cam === cam && Math.hypot(x - g.sx, y - g.sy) <= 2 ? g : gripAt(x, y);
+          wheelGrip.w = clampW(wheelGrip.w / factor);
+          holdGrip(wheelGrip, wheelGrip.w, x, y);
         }
+        redraw();
+      },
+      pinch(scale, x, y, begin) {
+        card.hide();
+        anim = null;
+        wheelGrip = null;
+        if (begin || !pinchGrip) pinchGrip = gripAt(x, y);
+        holdGrip(pinchGrip, clampW(pinchGrip.w / scale), x, y);
         redraw();
       },
       hover(x, y) {

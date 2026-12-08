@@ -4,6 +4,8 @@ export interface Handlers {
   pan(dx: number, dy: number): void;
   /** Multiply the zoom by `factor` about a point; `animate` for discrete steps. */
   zoom(factor: number, x: number, y: number, animate: boolean): void;
+  /** Two fingers: `scale` since the pinch began, about their midpoint; `begin` starts one. */
+  pinch(scale: number, x: number, y: number, begin: boolean): void;
   hover(x: number, y: number): void;
   leave(): void;
   tap(x: number, y: number, kind: string): void;
@@ -28,7 +30,6 @@ export function attach(el: HTMLElement, h: Handlers): void {
   const ptrs = new Map<number, Ptr>();
   let dragging = false;
   let pinchDist = 0;
-  let pinchMid = { x: 0, y: 0 };
   let multi = false;
 
   const local = (e: { clientX: number; clientY: number }) => {
@@ -38,6 +39,11 @@ export function attach(el: HTMLElement, h: Handlers): void {
   const pinchState = () => {
     const [a, b] = [...ptrs.values()];
     return { d: Math.hypot(a.x - b.x, a.y - b.y), m: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
+  };
+  const beginPinch = () => {
+    const s = pinchState();
+    pinchDist = s.d;
+    h.pinch(1, s.m.x, s.m.y, true);
   };
 
   el.addEventListener('pointerdown', (e) => {
@@ -52,9 +58,7 @@ export function attach(el: HTMLElement, h: Handlers): void {
     }
     if (ptrs.size === 2) {
       multi = true;
-      const s = pinchState();
-      pinchDist = s.d;
-      pinchMid = s.m;
+      beginPinch();
     }
   });
 
@@ -72,10 +76,7 @@ export function attach(el: HTMLElement, h: Handlers): void {
     ptr.y = p.y;
     if (ptrs.size >= 2) {
       const s = pinchState();
-      if (pinchDist > 0 && s.d > 0) h.zoom(s.d / pinchDist, s.m.x, s.m.y, false);
-      h.pan(s.m.x - pinchMid.x, s.m.y - pinchMid.y);
-      pinchDist = s.d;
-      pinchMid = s.m;
+      h.pinch(pinchDist > 0 && s.d > 0 ? s.d / pinchDist : 1, s.m.x, s.m.y, false);
       return;
     }
     if (!dragging && Math.hypot(p.x - ptr.sx, p.y - ptr.sy) > TAP_SLOP) {
@@ -92,6 +93,7 @@ export function attach(el: HTMLElement, h: Handlers): void {
     if (!ptr) return;
     ptrs.delete(e.pointerId);
     if (!cancelled && !dragging && !multi && e.timeStamp - ptr.t0 < TAP_MS) h.tap(ptr.x, ptr.y, ptr.type);
+    if (ptrs.size === 2) beginPinch();
     if (ptrs.size === 1) {
       // One finger left after a pinch: keep panning from where it is.
       const s = [...ptrs.values()][0];
