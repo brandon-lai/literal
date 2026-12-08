@@ -5,7 +5,8 @@ import { charAt, pose } from '../src/landscape/anim';
 import { composeScene } from '../src/landscape/compose';
 import { Anim, Paint, type ElementId, type Scene } from '../src/landscape/types';
 
-const SEED_COUNT = Number(process.env.INK_SEEDS ?? 24);
+const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
+const SEED_COUNT = Number(env.INK_SEEDS ?? 24);
 const SEEDS = Array.from({ length: SEED_COUNT }, (_, i) => `test-${i}`);
 const scenes = new Map<string, Scene>();
 const scene = (seed: string): Scene => {
