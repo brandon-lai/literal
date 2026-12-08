@@ -1,12 +1,685 @@
-html, body { margin: 0; height: 100%; background: var(--mount); }
-.room { position: fixed; inset: 0; }
-.viewport { position: absolute; inset: 0; touch-action: none; }
-.viewport canvas { display: block; width: 100%; height: 100%; }
-[data-frame='reel'] .viewport { display: grid; place-items: center; }
-[data-frame='reel'] .viewport canvas { width: auto; height: auto; }
-[data-mode='record'] .toolbar { display: none; }
-[data-mode='record'] .viewport { cursor: none; }
-.toolbar { position: absolute; bottom: 12px; left: 50%; translate: -50% 0; display: flex; gap: 4px; }
-.card { position: fixed; left: 0; top: 0; background: var(--paper); color: var(--ink); padding: 8px; pointer-events: none; }
-.card[hidden] { display: none; }
-.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* Ink and Characters: the scroll gallery around the painting. Tokens live in tokens.css. */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+:root {
+  color-scheme: dark;
+  background: var(--wall);
+  color: var(--on-wall);
+  font-family: var(--font-ui);
+  font-size: 100%;
+  line-height: 1.55;
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+  accent-color: var(--focus-on-wall);
+  caret-color: var(--focus-on-wall);
+  --image-outline: oklch(100% 0 0 / 0.1);
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: clip;
+}
+body {
+  overscroll-behavior: none;
+}
+h1,
+h2,
+h3,
+p,
+ul,
+dl,
+dd {
+  margin: 0;
+}
+::selection {
+  background: var(--selection);
+  color: var(--on-selection);
+}
+[lang='zh-Hant'] {
+  font-family: var(--font-brush);
+}
+:focus-visible {
+  outline: 2px solid var(--focus-on-wall);
+  outline-offset: 2px;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.safe-probe {
+  position: fixed;
+  inset: 0 auto auto 0;
+  visibility: hidden;
+  pointer-events: none;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px)
+    env(safe-area-inset-left, 0px);
+}
+.for-coarse {
+  display: none;
+}
+@media (pointer: coarse) {
+  .for-fine {
+    display: none;
+  }
+  .for-coarse {
+    display: inline;
+  }
+}
+
+/* ------------------------------------------------------------------ the room and the painting */
+.room {
+  position: fixed;
+  inset: 0;
+}
+.viewport {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+  cursor: grab;
+  outline: none;
+}
+.viewport:active {
+  cursor: grabbing;
+}
+.viewport canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+/* The canvas covers the viewport, so its focus ring is drawn on a layer above it: a light
+   cinnabar band that shows on the wall and a dark one inside it that shows on paper. */
+.viewport::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.viewport:focus-visible::after {
+  outline: 2px solid var(--focus-on-wall);
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 4px var(--focus-on-paper);
+}
+[data-frame='reel'] .viewport {
+  display: grid;
+  place-items: center;
+}
+[data-frame='reel'] .viewport canvas {
+  width: auto;
+  height: auto;
+}
+[data-mode='record'] :is(.rail, .wall-label, .slip, .notice) {
+  display: none;
+}
+[data-mode='record'] .viewport {
+  cursor: none;
+}
+
+/* ------------------------------------------------------------------ the wall label */
+.wall-label {
+  position: absolute;
+  z-index: var(--z-raised);
+  display: grid;
+  gap: var(--space-sm);
+  align-content: end;
+  color: var(--on-wall);
+  transition:
+    opacity var(--dur-swap) var(--ease-out),
+    visibility 0s;
+}
+.wall-title {
+  font: 400 var(--text-wall-title) / 1.15 var(--font-brush);
+  text-wrap: balance;
+}
+.wall-medium,
+.wall-hint,
+.wall-short {
+  font-size: var(--text-label);
+  line-height: 1.4;
+  color: var(--on-wall-muted);
+}
+.wall-text {
+  text-wrap: pretty;
+}
+.wall-short {
+  display: none;
+}
+[data-label='side'] .wall-label {
+  left: calc(var(--art-r) + var(--space-2xl));
+  bottom: var(--art-b);
+  width: 260px;
+}
+/* Not enough wall beside the scroll: the label moves into the margin above it, title and
+   one line. This is also the layout before the script has measured anything. */
+:root:not([data-label='side']) .wall-label {
+  top: 0;
+  left: max(var(--space-lg), var(--art-l, 0px));
+  right: var(--space-lg);
+  height: var(--art-t, 68px);
+  padding-top: env(safe-area-inset-top, 0px);
+  align-content: center;
+  gap: 2px;
+}
+:root:not([data-label='side']) .wall-title {
+  font-size: 1.25rem;
+}
+:root:not([data-label='side']) :is(.wall-medium, .wall-text, .wall-hint) {
+  display: none;
+}
+:root:not([data-label='side']) .wall-short {
+  display: block;
+}
+/* Stepping close to the painting: the label isn't needed and would cover the paper. */
+[data-zoomed='true'] .wall-label {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    visibility 0s var(--dur-fast);
+}
+
+/* ------------------------------------------------------------------ the control rail */
+.rail {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--space-md) + env(safe-area-inset-bottom, 0px));
+  translate: -50% 0;
+  z-index: var(--z-nav);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-plate);
+  background: var(--plate);
+  box-shadow: var(--shadow-plate);
+}
+.rail-divider {
+  width: 1px;
+  height: 24px;
+  margin: 0 var(--space-xs);
+  background: var(--plate-divider);
+}
+.tool {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--on-wall-muted);
+  font: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color var(--dur-fast) ease-out,
+    color var(--dur-fast) ease-out;
+}
+.tool svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.tool:focus-visible {
+  outline: 2px solid var(--focus-on-wall);
+  outline-offset: -2px;
+  color: var(--on-wall);
+}
+.tool[aria-disabled='true'] {
+  color: var(--tool-disabled);
+  cursor: default;
+}
+@media (hover: hover) {
+  .tool:not([aria-disabled='true']):hover {
+    background: var(--plate-hover);
+    color: var(--on-wall);
+  }
+}
+/* The tooltip shows the button's own accessible name, so what you read is what a screen
+   reader says. Hover waits 600 ms once, then the rail is warm and neighbours open at once. */
+.tool::after {
+  content: attr(aria-label);
+  position: absolute;
+  bottom: calc(100% + var(--space-sm) + 3px);
+  left: 50%;
+  translate: -50% 0;
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-tip);
+  background: var(--tip);
+  color: var(--on-tip);
+  box-shadow: var(--ring-on-wall);
+  font-size: var(--text-label);
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--dur-fast) ease-out;
+}
+.tool:first-child::after {
+  left: 0;
+  translate: none;
+}
+.tool:last-child::after {
+  left: auto;
+  right: 0;
+  translate: none;
+}
+.tool:focus-visible::after {
+  opacity: 1;
+}
+@media (hover: hover) {
+  .rail[data-tips='warm'] .tool:hover::after {
+    opacity: 1;
+  }
+}
+/* Pause and play: both icons stay in the DOM and cross-fade. */
+.tool .swap {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  transition: opacity var(--dur-swap) var(--ease-swap);
+}
+.tool[data-state='playing'] .icon-play,
+.tool[data-state='paused'] .icon-pause {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tool {
+    transition:
+      background-color var(--dur-fast) ease-out,
+      color var(--dur-fast) ease-out,
+      scale var(--dur-fast) ease-out;
+  }
+  .tool:not([aria-disabled='true']):active {
+    scale: 0.96;
+  }
+  .tool .swap {
+    transition:
+      opacity var(--dur-swap) var(--ease-swap),
+      scale var(--dur-swap) var(--ease-swap),
+      filter var(--dur-swap) var(--ease-swap);
+  }
+  .tool[data-state='playing'] .icon-play,
+  .tool[data-state='paused'] .icon-pause {
+    scale: 0.25;
+    filter: blur(4px);
+  }
+  .tool[data-busy] svg {
+    animation: turn 1.2s linear infinite;
+  }
+}
+@keyframes turn {
+  to {
+    rotate: 1turn;
+  }
+}
+
+.notice {
+  position: absolute;
+  left: 50%;
+  bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+  translate: -50% 0;
+  z-index: var(--z-nav);
+  max-width: calc(100% - 32px);
+  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--radius-tip);
+  background: var(--tip);
+  color: var(--on-tip);
+  box-shadow: var(--ring-on-wall);
+  font-size: var(--text-label);
+  line-height: 1.4;
+}
+.notice[hidden] {
+  display: none;
+}
+
+/* ------------------------------------------------------------------ the dictionary slip */
+.slip {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: var(--z-tooltip);
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  min-width: 200px;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: var(--space-md) var(--space-lg) var(--space-md) var(--space-md);
+  border: 1px solid transparent;
+  border-radius: var(--radius-label);
+  background: var(--card);
+  color: var(--text);
+  box-shadow: var(--shadow-float);
+  color-scheme: light;
+  pointer-events: none;
+}
+.slip[hidden] {
+  display: none;
+}
+.slip-glyph {
+  min-width: 1em;
+  font: 400 var(--text-glyph) / 1 var(--font-brush);
+  color: var(--painting-ink);
+  text-align: center;
+}
+.slip-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.slip-meaning {
+  font-weight: 700;
+  line-height: 1.35;
+  text-wrap: pretty;
+}
+.slip-readings {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: var(--space-sm);
+  font-size: var(--text-label);
+  line-height: 1.4;
+}
+.slip-readings div {
+  display: contents;
+}
+.slip-readings dt {
+  color: var(--text-muted);
+}
+.slip-readings dd {
+  font-variant-numeric: tabular-nums;
+}
+.slip-where {
+  margin-top: 2px;
+  font-size: var(--text-label);
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+/* ------------------------------------------------------------------ the catalogue sheet */
+.sheet {
+  width: min(40rem, calc(100% - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 48px);
+  margin: auto;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sheet);
+  background: var(--card);
+  color: var(--text);
+  box-shadow: var(--shadow-float);
+  color-scheme: light;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+  opacity: 0;
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    display var(--dur-fast) allow-discrete,
+    overlay var(--dur-fast) allow-discrete;
+}
+.sheet[open] {
+  opacity: 1;
+  transition-duration: var(--dur-enter);
+}
+@starting-style {
+  .sheet[open] {
+    opacity: 0;
+  }
+}
+.sheet::backdrop {
+  background: var(--backdrop);
+  opacity: 0;
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    display var(--dur-fast) allow-discrete,
+    overlay var(--dur-fast) allow-discrete;
+}
+.sheet[open]::backdrop {
+  opacity: 1;
+  transition-duration: var(--dur-enter);
+}
+@starting-style {
+  .sheet[open]::backdrop {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sheet {
+    scale: 0.96;
+    transition:
+      opacity var(--dur-fast) var(--ease-out),
+      scale var(--dur-fast) var(--ease-out),
+      display var(--dur-fast) allow-discrete,
+      overlay var(--dur-fast) allow-discrete;
+  }
+  .sheet[open] {
+    scale: 1;
+  }
+  @starting-style {
+    .sheet[open] {
+      scale: 0.96;
+    }
+  }
+}
+.sheet :focus-visible {
+  outline-color: var(--focus-on-paper);
+}
+.sheet-body {
+  display: grid;
+  gap: var(--space-md);
+  padding: var(--space-2xl);
+}
+.sheet-head {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: var(--space-lg);
+  margin-bottom: var(--space-xs);
+}
+.sheet h2 {
+  font: 400 var(--text-sheet-title) / 1.15 var(--font-brush);
+  text-wrap: balance;
+}
+.sheet h3 {
+  margin-top: var(--space-xl);
+  font-size: var(--text-body);
+  font-weight: 700;
+  line-height: 1.35;
+  text-wrap: balance;
+}
+.sheet p,
+.sheet li {
+  max-width: 65ch;
+  text-wrap: pretty;
+}
+.sheet ul {
+  display: grid;
+  gap: var(--space-sm);
+  padding-inline-start: 1.25em;
+}
+.sheet-lede {
+  font-size: 1.0625rem;
+}
+.sheet a {
+  color: var(--link);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+@media (hover: hover) {
+  .sheet a:hover {
+    color: var(--link-hover);
+  }
+}
+.sheet-x {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin: -6px -10px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: color var(--dur-fast) ease-out;
+}
+.sheet-x svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.sheet-foot {
+  display: flex;
+  justify-content: end;
+  margin-top: var(--space-xl);
+}
+.button-ink {
+  min-height: 44px;
+  padding: 0 var(--space-lg);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--button-ink);
+  color: var(--on-button-ink);
+  font: inherit;
+  font-size: var(--text-label);
+  font-weight: 700;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--dur-fast) ease-out;
+}
+@media (hover: hover) {
+  .sheet-x:hover {
+    color: var(--text);
+  }
+  .button-ink:hover {
+    background: var(--button-ink-hover);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sheet-x,
+  .button-ink {
+    transition:
+      color var(--dur-fast) ease-out,
+      background-color var(--dur-fast) ease-out,
+      scale var(--dur-fast) ease-out;
+  }
+  :is(.sheet-x, .button-ink):active {
+    scale: 0.96;
+  }
+}
+@media (max-width: 560px) {
+  .sheet {
+    width: calc(100% - 16px);
+    max-height: calc(100dvh - 16px);
+  }
+  .sheet-body {
+    padding: var(--space-xl) var(--space-lg);
+  }
+}
+
+/* The dictionary: one header row per element, then its characters. */
+.dict-wrap {
+  margin-top: var(--space-xs);
+}
+.dict {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-label);
+  line-height: 1.4;
+}
+.dict th,
+.dict td {
+  padding: 6px var(--space-sm) 6px 0;
+  border-bottom: 1px solid var(--rule);
+  text-align: start;
+  vertical-align: baseline;
+}
+.dict thead th {
+  font-weight: 400;
+  color: var(--text-muted);
+}
+.dict .dict-group th {
+  padding-top: var(--space-lg);
+  font-weight: 700;
+}
+.dict-char {
+  width: 2.5rem;
+  font: 400 1.5rem / 1 var(--font-brush);
+  color: var(--painting-ink);
+}
+.dict td:nth-child(n + 3) {
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ without WebGL2 */
+.fallback {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-nav);
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: var(--space-xl);
+  padding: var(--space-xl) var(--space-lg);
+  overflow: auto;
+  background: var(--wall);
+}
+.fallback[hidden] {
+  display: none;
+}
+.fallback img {
+  display: block;
+  width: auto;
+  height: min(70dvh, 1280px);
+  max-width: 100%;
+  object-fit: contain;
+  outline: 1px solid var(--image-outline);
+  outline-offset: -1px;
+}
+.fallback-text {
+  display: grid;
+  gap: var(--space-sm);
+  max-width: 34rem;
+}
+.fallback-text h1 {
+  font: 400 var(--text-wall-title) / 1.15 var(--font-brush);
+}
+.fallback-text p {
+  color: var(--on-wall-muted);
+  text-wrap: pretty;
+}
+@media (min-width: 760px) {
+  .fallback {
+    grid-template-columns: auto 18rem;
+    align-items: end;
+    justify-items: start;
+  }
+  .fallback img {
+    height: min(86dvh, 1280px);
+  }
+}
+[data-gl='none'] :is(.viewport, .rail, .wall-label) {
+  display: none;
+}

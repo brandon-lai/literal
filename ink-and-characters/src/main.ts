@@ -14,6 +14,7 @@ import { buildSequence, DURATION, SEAL_AFTER_BLOOM, SEAL_AT, sealAt, type Sequen
 import { dictionaryHtml } from './ui/about';
 import { announcement, Card } from './ui/card';
 import { describeHtml } from './ui/describe';
+import { rail } from './ui/rail';
 
 /*
  * Modes, from the query string:
@@ -30,7 +31,7 @@ const REEL = q.get('frame') === 'reel';
 const tParam = q.get('t');
 const FIXED_T = tParam !== null && tParam.trim() !== '' && Number.isFinite(Number(tParam)) ? Number(tParam) : null;
 /** The seed record mode uses unless told otherwise, and the painting a first visit sees. */
-export const DEFAULT_SEED = 'smoke';
+export const DEFAULT_SEED = 'heron';
 const REEL_W = 1080;
 const REEL_H = 1920;
 /** Where a still painting stops: mist part-way along, the water mid-shimmer. */
@@ -102,7 +103,7 @@ async function boot(): Promise<void> {
     powerPreference: 'high-performance',
   });
   if (!gl) {
-    showFallback('This browser has WebGL2 turned off, or doesn’t have it.');
+    showFallback('This painting is drawn live with WebGL2, which this browser has turned off or doesn’t support.');
     return;
   }
 
@@ -136,13 +137,36 @@ async function boot(): Promise<void> {
     stage.cssW = Math.max(1, r.width);
     stage.cssH = Math.max(1, r.height);
     stage.ratio = dpr;
+    // At full view the painting sits inside margins that hold the wall label and the
+    // control rail (52 px plate, 12 px above the bottom edge), so nothing covers it.
     const narrow = stage.cssW < 560;
-    stage.mx = RECORD || narrow ? 0 : 32;
-    stage.my = RECORD ? 0 : narrow ? 56 : 72;
+    const safe = safeInsets();
+    stage.mx = RECORD ? 0 : narrow ? Math.max(safe.l, safe.r) : 32 + Math.max(safe.l, safe.r);
+    stage.my = RECORD ? 0 : (narrow ? 68 : 72) + Math.max(safe.t, safe.b);
     const bw = Math.round(stage.cssW * dpr);
     const bh = Math.round(stage.cssH * dpr);
     if (canvas.width !== bw) canvas.width = bw;
     if (canvas.height !== bh) canvas.height = bh;
+    if (!RECORD) placeLabel();
+  }
+
+  /** Where the painting sits at full view, for the wall label to hang beside or above it. */
+  function placeLabel(): void {
+    const w = fitCss();
+    const h = w * H;
+    const left = (stage.cssW - w) / 2;
+    const top = (stage.cssH - h) / 2;
+    root.style.setProperty('--art-l', `${left.toFixed(1)}px`);
+    root.style.setProperty('--art-r', `${(left + w).toFixed(1)}px`);
+    root.style.setProperty('--art-t', `${top.toFixed(1)}px`);
+    root.style.setProperty('--art-b', `${top.toFixed(1)}px`);
+    root.dataset.label = left >= 320 ? 'side' : 'top';
+  }
+
+  function safeInsets(): { t: number; r: number; b: number; l: number } {
+    const cs = getComputedStyle($('.safe-probe'));
+    const n = (v: string) => parseFloat(v) || 0;
+    return { t: n(cs.paddingTop), r: n(cs.paddingRight), b: n(cs.paddingBottom), l: n(cs.paddingLeft) };
   }
 
   const view = (c: Cam): View => {
@@ -189,6 +213,8 @@ async function boot(): Promise<void> {
     sceneAt = performance.now();
     desc.innerHTML = describeHtml(s);
     root.dataset.seed = s.seed;
+    const count = document.querySelector('[data-count]');
+    if (count) count.textContent = (s.glyphs.length + 1).toLocaleString('en-US');
   }
 
   /** Ease to a camera over ~260 ms; zooms keep `anchor` (a world point) fixed on screen. */
@@ -248,7 +274,30 @@ async function boot(): Promise<void> {
     const f = frameFor(now);
     if (RECORD) cam = f.c;
     renderer.draw(view(f.c), f.frame);
+    if (!RECORD) syncChrome();
     return f.live;
+  }
+
+  /** The label steps away once you zoom in, and the zoom tools disable at their limits. */
+  let chrome = '';
+  function syncChrome(): void {
+    const target = anim ? anim.to : cam;
+    const zoomed = cam.w < 0.985;
+    const atMax = target.w <= (1 / MAX_ZOOM) * 1.001;
+    const atFull = target.w >= 0.999;
+    const key = `${zoomed}${atMax}${atFull}`;
+    if (key === chrome) return;
+    chrome = key;
+    root.dataset.zoomed = String(zoomed);
+    const set = (action: string, off: boolean) => {
+      const b = document.querySelector(`[data-action=${action}]`);
+      if (!b) return;
+      if (off) b.setAttribute('aria-disabled', 'true');
+      else b.removeAttribute('aria-disabled');
+    };
+    set('zoom-in', atMax);
+    set('zoom-out', atFull);
+    set('reset', atFull);
   }
 
   function loop(now: number): void {
@@ -393,7 +442,7 @@ async function boot(): Promise<void> {
     const motionBtn = $('[data-action=motion]');
     const setPaused = (p: boolean) => {
       paused = p;
-      motionBtn.setAttribute('aria-pressed', String(p));
+      motionBtn.setAttribute('aria-label', p ? 'Play motion' : 'Pause motion');
       motionBtn.dataset.state = p ? 'paused' : 'playing';
       lastNow = performance.now();
       wake();
@@ -491,6 +540,15 @@ async function boot(): Promise<void> {
       },
     });
 
+    const noticeEl = $('#notice');
+    let noticeTimer = 0;
+    const notice = (text: string) => {
+      noticeEl.textContent = text;
+      noticeEl.hidden = false;
+      clearTimeout(noticeTimer);
+      noticeTimer = window.setTimeout(() => (noticeEl.hidden = true), 6000);
+    };
+
     const regenerate = $('[data-action=regenerate]');
     let busy = false;
     async function newPainting(): Promise<void> {
@@ -515,6 +573,7 @@ async function boot(): Promise<void> {
         status.textContent = 'A new painting is ready.';
       } catch {
         status.textContent = 'The new painting didn’t finish. Try again.';
+        notice('The new painting didn’t finish. Try again.');
       } finally {
         busy = false;
         regenerate.removeAttribute('aria-disabled');
@@ -524,9 +583,10 @@ async function boot(): Promise<void> {
     }
 
     $('#dictionary').innerHTML = dictionaryHtml();
+    rail($('.rail'));
     document.addEventListener('click', (e) => {
       const btn = (e.target as Element).closest<HTMLElement>('[data-action]');
-      if (!btn) return;
+      if (!btn || btn.getAttribute('aria-disabled') === 'true') return;
       switch (btn.dataset.action) {
         case 'zoom-in':
           zoomStep(BUTTON_ZOOM);
@@ -576,5 +636,5 @@ async function boot(): Promise<void> {
 
 boot().catch((err: unknown) => {
   console.error(err);
-  showFallback('Something went wrong while starting the painting. Reloading usually fixes it.');
+  showFallback('Something went wrong while starting the painting. Reloading the page usually fixes it.');
 });

@@ -1,5 +1,117 @@
+/*
+ * Ink and Characters: design tokens. Ramps are OKLCH, built with culori, one hue each:
+ * paper at 86.9° (the PRD's paper, #F2EAD8) and cinnabar at 26.8° (the PRD's seal, #B22222).
+ * Primitives name a value; rules use only the semantic tokens below them. DESIGN.md says why.
+ */
+@font-face {
+  font-family: 'LXGW WenKai TC';
+  src: url('../assets/fonts/wenkai-tc-subset.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
-  --paper: #f2ead8;
-  --mount: #2b3036;
-  --ink: #111111;
+  /* primitives: paper */
+  --paper-50: oklch(97.2% 0.011 86.9);
+  --paper-100: oklch(93.9% 0.025 86.9);
+  --paper-200: oklch(88.5% 0.022 86.9);
+  --paper-300: oklch(80% 0.02 86.9);
+  --paper-400: oklch(68% 0.017 86.9);
+  --paper-600: oklch(47% 0.013 86.9);
+  --paper-700: oklch(36% 0.011 86.9);
+  --paper-800: oklch(28.5% 0.01 86.9);
+  --paper-900: oklch(21.5% 0.008 86.9);
+  --paper-950: oklch(17% 0.006 86.9);
+  /* primitives: cinnabar */
+  --cinnabar-200: oklch(88% 0.05 26.8);
+  --cinnabar-300: oklch(74% 0.12 26.8);
+  --cinnabar-500: oklch(49.7% 0.18 26.8);
+  --cinnabar-600: oklch(45% 0.165 26.8);
+  --cinnabar-700: oklch(38% 0.14 26.8);
+
+  /* the painting's materials (mirrored as sRGB in src/render/palette.ts) */
+  --painting-paper: var(--paper-100);
+  --painting-ink: #111111;
+  --seal: var(--cinnabar-500);
+
+  /* the wall and what hangs on it */
+  --wall: var(--paper-900);
+  --on-wall: var(--paper-100);
+  --on-wall-muted: var(--paper-300);
+  --plate: var(--paper-800);
+  --plate-hover: var(--paper-700);
+  --plate-divider: var(--paper-700);
+  --tool-disabled: var(--paper-600);
+  --focus-on-wall: var(--cinnabar-300);
+
+  /* printed card stock: the dictionary slip and the catalogue sheet */
+  --card: var(--paper-50);
+  --text: var(--paper-950);
+  --text-muted: var(--paper-600);
+  --rule: var(--paper-200);
+  --link: var(--cinnabar-600);
+  --link-hover: var(--cinnabar-700);
+  --focus-on-paper: var(--cinnabar-600);
+  --button-ink: var(--paper-950);
+  --button-ink-hover: var(--paper-700);
+  --on-button-ink: var(--paper-50);
+  --tip: var(--paper-950);
+  --on-tip: var(--paper-100);
+  --selection: var(--cinnabar-200);
+  --on-selection: var(--paper-950);
+  --scrollbar-thumb: var(--paper-400);
+  --backdrop: oklch(17% 0.006 86.9 / 0.72);
+
+  /* depth */
+  --ring-on-wall: 0 0 0 1px oklch(100% 0 0 / 0.08);
+  --shadow-float: 0 0 0 1px oklch(17% 0.006 86.9 / 0.1), 0 2px 6px oklch(17% 0.006 86.9 / 0.22),
+    0 14px 36px oklch(17% 0.006 86.9 / 0.3);
+  --shadow-plate: 0 0 0 1px oklch(100% 0 0 / 0.08), 0 2px 6px oklch(10% 0.006 86.9 / 0.3),
+    0 10px 28px oklch(10% 0.006 86.9 / 0.32);
+
+  /* type */
+  --font-brush: 'LXGW WenKai TC', 'Kaiti TC', 'BiauKai', 'STKaiti', serif;
+  --font-ui: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --text-label: 0.875rem;
+  --text-body: 1rem;
+  --text-wall-title: 1.75rem;
+  --text-sheet-title: 2rem;
+  --text-glyph: 3.5rem;
+
+  /* space */
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 12px;
+  --space-lg: 16px;
+  --space-xl: 24px;
+  --space-2xl: 40px;
+  --space-3xl: 64px;
+
+  /* radii, concentric: plate = control + its 4px padding */
+  --radius-label: 2px;
+  --radius-sheet: 4px;
+  --radius-tip: 6px;
+  --radius-control: 8px;
+  --radius-plate: 12px;
+
+  /* motion */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-swap: cubic-bezier(0.2, 0, 0, 1);
+  --dur-fast: 150ms;
+  --dur-enter: 250ms;
+  --dur-swap: 300ms;
+  --tip-delay: 600ms;
+
+  --z-raised: 10;
+  --z-nav: 300;
+  --z-tooltip: 600;
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --on-wall-muted: var(--paper-100);
+    --text-muted: var(--paper-950);
+    --tool-disabled: var(--paper-400);
+  }
 }

@@ -1,0 +1,283 @@
+---
+name: Ink and Characters
+description: >-
+  A generated shan shui landscape in which every mark is a Chinese character for what it
+  shows. The painting is the artifact; the interface is the scroll gallery around it: a dim
+  wall, a wall label, a dictionary slip that names any mark, and a quiet rail of controls.
+colors:
+  primary: "#ed8c82"
+  primary-on-paper: "#9c1a1b"
+  primary-on-paper-hover: "#7c1213"
+  seal: "#b22222"
+  paper: "#f2ead8"
+  ink: "#111111"
+  card: "#f9f5ee"
+  text: "#100f0c"
+  text-muted: "#5e5a53"
+  rule: "#dfd8c9"
+  wall: "#1b1915"
+  plate: "#2c2a25"
+  plate-hover: "#403d37"
+  on-wall: "#f2ead8"
+  on-wall-muted: "#c3bdb0"
+  disabled: "#5e5a53"
+  selection: "#f7ccc6"
+  scrollbar: "#9d988d"
+typography:
+  wall-title:
+    fontFamily: LXGW WenKai TC
+    fontSize: 28px
+    fontWeight: 400
+    lineHeight: 1.15
+  sheet-title:
+    fontFamily: LXGW WenKai TC
+    fontSize: 32px
+    fontWeight: 400
+    lineHeight: 1.15
+  card-glyph:
+    fontFamily: LXGW WenKai TC
+    fontSize: 56px
+    fontWeight: 400
+    lineHeight: 1
+  heading:
+    fontFamily: system-ui
+    fontSize: 16px
+    fontWeight: 700
+    lineHeight: 1.35
+  body:
+    fontFamily: system-ui
+    fontSize: 16px
+    fontWeight: 400
+    lineHeight: 1.55
+  label:
+    fontFamily: system-ui
+    fontSize: 14px
+    fontWeight: 400
+    lineHeight: 1.4
+rounded:
+  label: 2px
+  sheet: 4px
+  tip: 6px
+  control: 8px
+  plate: 12px
+spacing:
+  xs: 4px
+  sm: 8px
+  md: 12px
+  lg: 16px
+  xl: 24px
+  2xl: 40px
+  3xl: 64px
+components:
+  page:
+    backgroundColor: "{colors.wall}"
+    textColor: "{colors.on-wall}"
+  wall-label:
+    textColor: "{colors.on-wall}"
+    typography: "{typography.body}"
+    width: 260px
+  wall-label-meta:
+    textColor: "{colors.on-wall-muted}"
+    typography: "{typography.label}"
+  toolbar:
+    backgroundColor: "{colors.plate}"
+    rounded: "{rounded.plate}"
+    padding: 4px
+  tool:
+    backgroundColor: "{colors.plate}"
+    textColor: "{colors.on-wall-muted}"
+    rounded: "{rounded.control}"
+    size: 44px
+  tool-hover:
+    backgroundColor: "{colors.plate-hover}"
+    textColor: "{colors.on-wall}"
+  tool-disabled:
+    textColor: "{colors.disabled}"
+  tool-divider:
+    backgroundColor: "{colors.plate-hover}"
+    width: 1px
+  tooltip:
+    backgroundColor: "{colors.text}"
+    textColor: "{colors.on-wall}"
+    rounded: "{rounded.tip}"
+    typography: "{typography.label}"
+    padding: 4px 8px
+  dictionary-slip:
+    backgroundColor: "{colors.card}"
+    textColor: "{colors.text}"
+    rounded: "{rounded.label}"
+    padding: 12px 16px
+  sheet:
+    backgroundColor: "{colors.card}"
+    textColor: "{colors.text}"
+    rounded: "{rounded.sheet}"
+    padding: 40px
+  sheet-rule:
+    backgroundColor: "{colors.rule}"
+    height: 1px
+  button-ink:
+    backgroundColor: "{colors.text}"
+    textColor: "{colors.card}"
+    rounded: "{rounded.control}"
+    typography: "{typography.label}"
+    height: 44px
+    padding: 0 16px
+  link:
+    textColor: "{colors.primary-on-paper}"
+  link-hover:
+    textColor: "{colors.primary-on-paper-hover}"
+  focus-on-wall:
+    textColor: "{colors.primary}"
+  focus-on-paper:
+    textColor: "{colors.primary-on-paper}"
+  painting:
+    backgroundColor: "{colors.paper}"
+    textColor: "{colors.ink}"
+  seal:
+    backgroundColor: "{colors.seal}"
+    textColor: "{colors.card}"
+    rounded: "{rounded.label}"
+  slip-meta:
+    textColor: "{colors.text-muted}"
+    typography: "{typography.label}"
+  text-selection:
+    backgroundColor: "{colors.selection}"
+    textColor: "{colors.text}"
+  sheet-scrollbar:
+    backgroundColor: "{colors.scrollbar}"
+    width: 8px
+---
+
+# Ink and Characters
+
+## The scene
+
+Someone who has just watched the Reel taps through on their phone, usually in the evening
+with the room lights low; on a laptop they lean in to read. They came for the painting and
+for one moment: the zoom that shows a mountain is the character 山. So the painting is the
+brightest thing on the screen, and the interface around it is a dim, warm wall, the way a
+museum shows scrolls in a gallery kept at low light. Dark around the paper, because the
+paper is the light.
+
+## The world: a scroll gallery
+
+The mechanism in one sentence: a landscape is painted from Chinese characters, each the word
+for what it shows, and you lean in to read it.
+
+The page this category always ships is a full-bleed canvas with a glassy slider panel in a
+corner and a dice button. This one doesn't.
+
+The audience's world, by material: the hanging scroll's silk mounting and wooden roller
+(textile, wood); the scroll gallery at low light, with the wall label beside the work (built
+space, print); the pocket dictionary entry, a big character with its readings (paper); the
+seal stone and its cinnabar paste (stone); the inkstone and stick (stone); the colophons
+later owners wrote on the mount (ink). The gallery carries the mechanism best, because
+looking at a scroll there is exactly this: step back for the whole, step in to read the
+brushwork. So:
+
+- the page is the **wall**, a warm charcoal of the paper's own hue;
+- the title block is the **wall label**, beside the scroll where a museum hangs it;
+- naming a mark opens a **dictionary slip**, a card-stock label with the character large;
+- the About sheet is the **catalogue entry**, printed on the same card stock;
+- the controls are a small **rail** on a slightly raised plate, out of the painting's way.
+
+The PRD pins three materials: paper `#F2EAD8`, ink from `#111`, seal red `#B22222`. They are
+the painting's own and appear in the interface only where the interface is made of the
+same stuff (labels are paper, the seal is cinnabar).
+
+- **Colour posture: restrained.** All the colour is in the painting. The chrome is
+  the wall and its labels; one accent, cinnabar, the seal's red, marks focus and links,
+  well under 5% of any view.
+- **Type: one brush face, one system face.** LXGW WenKai TC is a regular-script (kai)
+  face, the hand a calligrapher writes labels in. It sets the title, the dictionary slip's
+  character and every Chinese character in the interface, and it is the face the painting
+  itself is drawn in, so the slip shows the exact mark you pointed at. Running text and
+  labels are the system UI face: they are the gallery's printed matter and should read
+  without being noticed.
+- **Surfaces: printed labels on a wall.** Paper labels carry a two-layer floating shadow over
+  a transparent border and almost square corners (2 px, 4 px for the sheet), because they
+  are cut card. The control rail is the one raised surface on the wall, with a faint light
+  ring, since shadows vanish on a dark wall.
+- **Motion: the painting moves, the interface doesn't.** Mist drifts and water shimmers;
+  the interface only fades. The one authored moment is the painting's own bloom from back
+  to front when it loads.
+
+**Mirror test.** A neighbouring PRD for a Chinese ink piece would land on cream, black and a
+red seal too, because the brief pins them. It would also, by reflex, print the whole page on
+paper with a serif heading and a red accent, the "cream paper" look. The decision that
+differs: here paper is only ever the painting and the labels, and everything else is the
+gallery wall. The scroll hangs; it is not the page.
+
+## The signature
+
+The zoom into 山. At full view the main peak is a dark mountain with texture strokes; zoom
+until one character fills the screen and it is 山, crisp at 64 times. Point at it and the
+dictionary slip names it: mountain, shān, saan1. The favicon is the same idea at 16 px: 山
+cut white into a cinnabar seal.
+
+## Colour
+
+Ramps are OKLCH, built with culori and held to one hue each: `paper` at 86.9°, the hue of
+the PRD's paper, and `cinnabar` at 26.8°, the hue of the PRD's seal red. The paper ramp
+runs from card stock (L 97%) through the PRD paper (L 93.9%) to the wall (L 21.5%) and the
+text ink (L 17%). The accent ramp has the steps a role uses: 200 for text selection, 300
+for focus on the wall, 500 for the seal, 600 and 700 for focus and links on paper.
+Semantic tokens point at ramp steps, and rules use only semantic tokens. The renderer's
+surround colour (`src/render/palette.ts`) mirrors `--wall`.
+
+Measured pairs (WCAG 2.x, computed from the tokens with culori and re-measured in the
+browser with `contrast.mjs`): text on card stock 17.6:1, light text on the wall 14.6:1 and
+on the rail 12.0:1, muted wall text 7.7:1 on the rail, muted text on card stock 6.3:1,
+cinnabar focus on the wall 7.2:1 and on a hovered tool 4.5:1, cinnabar-600 focus and links
+on paper 6.8:1. **Lowest text pair: muted text on the table rule, 4.83:1.** Disabled tools
+drop to `--disabled`, which is deliberately below 3:1 and is paired with `aria-disabled`.
+
+## Type
+
+WenKai TC is self-hosted as a 208-glyph subset (the scene's characters, the inscription, the
+seal, punctuation, ASCII and the pinyin tone letters) under the SIL Open Font License 1.1,
+whose text ships at `/ink/OFL.txt`. Weights are 400 and 700, the system face's two
+extremes; WenKai appears at 400 only. Body is 16 px at 1.55, labels 14 px. Headings in the
+catalogue sheet are the system face at 700, one size, sentence case. No tracked capitals
+anywhere. Pinyin and Jyutping are set in the system face so the tone marks and digits stay
+plain.
+
+## Layout
+
+The painting is fitted inside margins at full view, so nothing covers it until you zoom:
+32 px at the sides and 72 px top and bottom on wide screens, edge to edge with 68 px above
+and below on phones, plus the device's safe-area insets. The rail sits centred in the
+bottom margin. Where the wall beside the scroll is wide enough (300 px or more), the wall
+label hangs to the right of it with its foot level with the scroll's bottom edge, the way
+a museum hangs one; otherwise it sits in the top margin and shortens to the title and one
+line. Zooming in is stepping close, so the label fades away and the rail floats over the
+paper on its own plate.
+
+## Controls
+
+The rail is one tab stop with roving focus (arrow keys, Home and End). Six tools in three
+groups: zoom out, zoom in and whole painting; pause or play motion; new painting and about.
+Each is a 44 px target with a Lucide icon at a 1.75 px stroke on `currentColor`, an
+`aria-label`, and a tooltip that shows the same words on hover (after 600 ms, then instantly
+along the rail) and at once on keyboard focus. Zoom tools disable themselves at the limits.
+Press scales to 0.96 over 150 ms under `prefers-reduced-motion: no-preference`. The pause
+tool swaps its icon with better-ui's cross-fade and its name with it, so what it says is
+what it does. While a new painting is composing, its tool is `aria-disabled` and its icon
+turns slowly (motion-safe only); the status region announces the result.
+
+## Motion values
+
+- Hover and colour: 150 ms `ease-out`, background and colour only.
+- Press: `scale` 0.96, 150 ms `ease-out`, motion-safe only.
+- Icon swap: 300 ms `cubic-bezier(0.2, 0, 0, 1)`, scale 0.25 to 1 and 4 px blur, motion-safe;
+  opacity for everyone.
+- Wall label away on zoom: opacity 150 ms, back 300 ms.
+- Catalogue sheet: 250 ms in, 150 ms out, opacity for everyone plus a 0.96 scale when
+  motion is welcome.
+- The painting's camera eases over 260 ms for button and key steps, and jumps when motion is
+  reduced. The painting under reduced motion is a still: mist and water stop at a chosen
+  moment and the bloom is skipped.
+
+## Known lint waivers
+
+- sloplint gate 20 (no hallmark stamp) is hallmark bookkeeping and does not apply.

@@ -7,6 +7,7 @@ Outputs (all committed, so the app never needs the source font at runtime):
                             and a wide wet halo used while ink lands (B)
   src/data/glyphs.json      cell geometry, glyph order and per-glyph ink metrics
   src/assets/fonts/wenkai-tc-subset.woff2   UI subset for the tooltip and labels
+                            (--ui-only rebuilds just this, after the interface's text changes)
 
 Both textures use the same mapping from font units to texels, so the MSDF used up
 close and the mipmapped coverage used far away agree on where the ink is and on
@@ -49,7 +50,10 @@ HALO_SIGMA = 6.0    # texels; bleed halo
 WET_SIGMA = 14.0    # texels; wide halo for ink landing
 
 PINYIN = "āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜüÜĀÁǍÀĒÉĚÈĪÍǏÌŌÓǑÒŪÚǓÙ"
-UI_PUNCT = "‘’“”–—…·×→←↑↓＋－，。、：；「」『』（）〈〉《》"
+UI_PUNCT = "‘’“”–—…·×→←↑↓＋－，。、：；「」『』（）〈〉《》\u3000"
+# The interface also prints Chinese outside the painting (the inscription's citation in
+# the About sheet), so the subset takes every CJK character found in these files too.
+UI_SOURCES = ["index.html", "src/ui/*.ts", "src/data/dictionary.json"]
 
 
 def sha256(path: Path) -> str:
@@ -58,6 +62,38 @@ def sha256(path: Path) -> str:
         for chunk in iter(lambda: f.read(1 << 20), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def ui_cjk() -> str:
+    found: set[str] = set()
+    for pattern in UI_SOURCES:
+        for path in ROOT.glob(pattern):
+            found.update(ch for ch in path.read_text() if ord(ch) >= 0x2E80)
+    return "".join(sorted(found))
+
+
+def build_ui_subset(ui_font: Path, chars: list[str]) -> bool:
+    fonts_dir = ROOT / "src/assets/fonts"
+    fonts_dir.mkdir(parents=True, exist_ok=True)
+    text = "".join(chars) + "".join(chr(i) for i in range(0x20, 0x7F)) + PINYIN + UI_PUNCT + ui_cjk()
+    opts = subset.Options()
+    opts.flavor = "woff2"
+    opts.layout_features = ["*"]
+    opts.name_IDs = ["*"]
+    opts.name_languages = ["*"]
+    opts.notdef_outline = True
+    sub = subset.Subsetter(opts)
+    ui = TTFont(ui_font)
+    sub.populate(text=text)
+    sub.subset(ui)
+    ui.flavor = "woff2"
+    ui.save(fonts_dir / "wenkai-tc-subset.woff2")
+    ui_cmap = TTFont(fonts_dir / "wenkai-tc-subset.woff2").getBestCmap()
+    lost = sorted({ch for ch in text if ord(ch) not in ui_cmap and ch != " "})
+    if lost:
+        print("UI subset is missing:", "".join(lost), file=sys.stderr)
+    print(f"UI subset: {len(ui_cmap)} code points")
+    return not lost
 
 
 def glyph_chars(dictionary: dict) -> list[str]:
@@ -120,6 +156,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--font", default="/tmp/inkfonts/LXGWWenKaiTC-Medium.ttf")
     ap.add_argument("--ui-font", default="/tmp/inkfonts/LXGWWenKaiTC-Regular.ttf")
+    ap.add_argument("--ui-only", action="store_true", help="rebuild only the UI font subset, not the atlases")
     args = ap.parse_args()
     font = Path(args.font)
     ui_font = Path(args.ui_font)
@@ -132,6 +169,8 @@ def main() -> int:
 
     dictionary = json.loads((ROOT / "src/data/dictionary.json").read_text())
     chars = glyph_chars(dictionary)
+    if args.ui_only:
+        return 0 if build_ui_subset(ui_font, chars) else 1
 
     tt = TTFont(font)
     cmap = tt.getBestCmap()
@@ -191,25 +230,8 @@ def main() -> int:
     }
     (ROOT / "src/data/glyphs.json").write_text(json.dumps(info, ensure_ascii=False, indent=1) + "\n")
 
-    fonts_dir = ROOT / "src/assets/fonts"
-    fonts_dir.mkdir(parents=True, exist_ok=True)
-    text = "".join(chars) + "".join(chr(i) for i in range(0x20, 0x7F)) + PINYIN + UI_PUNCT
-    opts = subset.Options()
-    opts.flavor = "woff2"
-    opts.layout_features = ["*"]
-    opts.name_IDs = ["*"]
-    opts.name_languages = ["*"]
-    opts.notdef_outline = True
-    sub = subset.Subsetter(opts)
-    ui = TTFont(ui_font)
-    sub.populate(text=text)
-    sub.subset(ui)
-    ui.flavor = "woff2"
-    ui.save(fonts_dir / "wenkai-tc-subset.woff2")
-    ui_cmap = TTFont(fonts_dir / "wenkai-tc-subset.woff2").getBestCmap()
-    lost = [ch for ch in text if ord(ch) not in ui_cmap and ch != " "]
-    if lost:
-        print("UI subset is missing:", "".join(lost), file=sys.stderr)
+    if not build_ui_subset(ui_font, chars):
+        return 1
     print(f"{len(chars)} glyphs: {''.join(chars)}")
     print("min IoU", min(m["iou"] for m in metrics.values()))
     return 0
