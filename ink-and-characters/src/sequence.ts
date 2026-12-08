@@ -31,8 +31,8 @@ const T = {
 /** How much of the short side 山 fills when the zoom lands. */
 const HERO_FILL = 0.8;
 /** Short side of the frame, in world units, while following the falls and at the boat. */
-const FALLS_SHORT = 0.222;
-const BOAT_SHORT = 0.111;
+const FALLS_SHORT = 0.085;
+const BOAT_SHORT = 0.06;
 
 export interface SealState {
   alpha: number;
@@ -68,7 +68,7 @@ export function buildSequence(lm: Landmarks, short: number): Sequence {
   const w = (worldShort: number) => worldShort / short;
   const hero: Cam = { x: lm.hero.x, y: lm.hero.y, w: w(lm.hero.size / HERO_FILL) };
   const fp = lm.fallPath;
-  const lipY = fp.y0 + 0.12;
+  const lipY = fp.y0 + 0.045;
   const lip: Cam = { x: fallX(fp, lipY), y: lipY, w: w(FALLS_SHORT) };
   const midY = fp.y0 + (fp.y1 - fp.y0) * 0.55;
   const footY = fp.y1 - 0.02;

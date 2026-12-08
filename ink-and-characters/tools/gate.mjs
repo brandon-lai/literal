@@ -32,6 +32,9 @@
 //            clear of the painting, and the painting gives up room only as far as the
 //            label needs at the page's full width
 //   network  every request in a session; fails on anything off the origin
+//   stills   1080x1920 captures for review: the record seed in each wash palette and
+//            with the washes off, more seeds, a mid zoom and the 山 reveal
+//            (PALETTE=b picks the palette for the rest; SEEDS=x,y the seeds)
 //   all      every check above
 //
 // GPU: ANGLE on Metal (macOS), never SwiftShader; each run prints the renderer.
@@ -452,6 +455,32 @@ async function frames() {
       await b.shot(join(OUT, 'frames', `t${String(t.toFixed(1)).padStart(4, '0')}.png`));
     }
     check('frames: captured the PRD beats', true, BEATS.join(', '));
+  } finally {
+    await b.close();
+  }
+}
+
+async function stills() {
+  const dir = join(OUT, 'stills');
+  mkdirSync(dir, { recursive: true });
+  const pal = process.env.PALETTE ?? 'b';
+  const seeds = (process.env.SEEDS ?? 'pine-wind,cold-river').split(',');
+  const b = await launch({ width: 1080, height: 1920 });
+  try {
+    await gpuCheck(b, 'stills');
+    const shots = [
+      ...['a', 'b', 'c'].map((p) => [`heron-${p}`, `palette=${p}`, 20]),
+      ['heron-nowash', 'wash=0', 20],
+      ...seeds.map((s) => [`${s}-${pal}`, `palette=${pal}&seed=${encodeURIComponent(s)}`, 20]),
+      [`heron-mid-${pal}`, `palette=${pal}`, 10.5],
+      [`heron-shan-${pal}`, `palette=${pal}`, 13],
+    ];
+    for (const [name, query, t] of shots) {
+      await b.goto(url(`?frame=reel&record=1&${query}`));
+      const info = await b.eval(`({ glyphs: __ink.scene().glyphs.length, hash: __ink.renderAt(${t}) })`);
+      await b.shot(join(dir, `${name}.png`));
+      check(`stills: ${name}`, true, `${info.glyphs} glyphs, t=${t}`);
+    }
   } finally {
     await b.close();
   }
@@ -1213,7 +1242,7 @@ async function network() {
 
 // ------------------------------------------------------------------ run
 
-const CHECKS = { hashes, fps, reel, frames, zoom, tone, grid, seeds, input, layout, network };
+const CHECKS = { hashes, fps, reel, frames, zoom, tone, grid, seeds, input, layout, network, stills };
 mkdirSync(OUT, { recursive: true });
 const run = CHECK === 'all' ? Object.keys(CHECKS) : CHECK.split(',');
 for (const name of run) {

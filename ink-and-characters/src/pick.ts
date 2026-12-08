@@ -1,6 +1,6 @@
 import { pose } from './landscape/anim';
 import { smoothstep } from './landscape/noise';
-import { Anim, Paint, type Glyph, type Landmarks } from './landscape/types';
+import { Anim, Paint, type Glyph, type Landmarks, type Raster } from './landscape/types';
 
 /**
  * The glyph under a point, for hover and tap. Mirrors what the shader shows at time t:
@@ -17,6 +17,7 @@ export function pick(
   wx: number,
   wy: number,
   slop: number,
+  occ?: Raster,
 ): number {
   let inside = -1;
   let insideVis = 0;
@@ -30,7 +31,7 @@ export function pick(
     const reach = g.size + slop;
     if (!travels && (Math.abs(wx - g.x) > reach || Math.abs(wy - g.y) > reach)) continue;
     const landed = g.paint === Paint.Cinnabar ? sealAlpha : smoothstep(g.birth, g.birth + 0.45, bloom);
-    const p = pose(g, t, lm);
+    const p = pose(g, t, lm, occ);
     const vis = g.tone * p.alpha * landed;
     if (vis < 0.06) continue;
     const dx = wx - p.x;

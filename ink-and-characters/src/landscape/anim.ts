@@ -1,6 +1,7 @@
 import { SHIMMER } from './rows';
 import { smoothstep } from './noise';
-import { Anim, type Glyph, type Landmarks } from './types';
+import { Anim, type Glyph, type Landmarks, type Raster } from './types';
+import { occDepth } from './world';
 
 /*
  * Every motion is a pure function of the glyph and the time, mirrored line for line
@@ -47,7 +48,19 @@ export function charAt(g: Glyph, t: number): string {
   return SHIMMER[s.mix < 0.5 ? s.a : s.b];
 }
 
-export function pose(g: Glyph, t: number, lm: Landmarks): Pose {
+/**
+ * Where a glyph is at time t. With the scene's depth texture, a glyph that moves also
+ * fades behind any nearer form it passes, as the vertex shader does.
+ */
+export function pose(g: Glyph, t: number, lm: Landmarks, occ?: Raster): Pose {
+  const p = moved(g, t, lm);
+  if (occ && g.anim !== Anim.Static && g.anim !== Anim.Shimmer) {
+    p.alpha *= 1 - smoothstep(0.004, 0.012, occDepth(occ, p.x, p.y) - g.depth);
+  }
+  return p;
+}
+
+function moved(g: Glyph, t: number, lm: Landmarks): Pose {
   const [p0, p1, p2, p3] = g.p;
   switch (g.anim) {
     case Anim.Drift: {

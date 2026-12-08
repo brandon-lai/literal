@@ -8,6 +8,7 @@ import { charAt, pose, type Pose } from './landscape/anim';
 import { H, type Glyph, type Scene } from './landscape/types';
 import { pick } from './pick';
 import { frameHash, loadBitmap } from './render/gl';
+import { DEFAULT_WASH, WASHES, type WashKey } from './render/palette';
 import { Renderer, type Frame, type View } from './render/renderer';
 import { compose } from './scene';
 import { buildSequence, DURATION, SEAL_AFTER_BLOOM, SEAL_AT, sealAt, type Sequence } from './sequence';
@@ -22,6 +23,8 @@ import { rail } from './ui/rail';
  *   ?frame=reel  an exact 1080×1920 drawing buffer, shown at 1080/devicePixelRatio CSS px
  *   ?seed=…      any string; the same seed always paints the same picture
  *   ?t=…         render that exact time and stop (sequence time in record mode)
+ *   ?palette=…   the washes' pigments: a (ink only), b (light colour) or c (blue-green)
+ *   ?wash=0      characters on bare paper, no washes
  * window.__ink.renderAt(t) does what ?t= does and returns a hash of the pixels.
  */
 
@@ -29,6 +32,9 @@ const q = new URLSearchParams(location.search);
 const RECORD = q.get('record') === '1';
 const REEL = q.get('frame') === 'reel';
 const tParam = q.get('t');
+const paletteParam = q.get('palette') ?? '';
+const WASH: WashKey = Object.hasOwn(WASHES, paletteParam) ? (paletteParam as WashKey) : DEFAULT_WASH;
+const WASH_ON = q.get('wash') !== '0';
 const FIXED_T = tParam !== null && tParam.trim() !== '' && Number.isFinite(Number(tParam)) ? Number(tParam) : null;
 /** The seed record mode uses unless told otherwise, and the painting a first visit sees. */
 export const DEFAULT_SEED = 'heron';
@@ -114,7 +120,13 @@ async function boot(): Promise<void> {
   }
 
   const bitmaps = await Promise.all([loadBitmap(msdfUrl), loadBitmap(coverUrl)]);
-  let renderer = new Renderer(gl, bitmaps[0], bitmaps[1]);
+  const makeRenderer = () => {
+    const r = new Renderer(gl, bitmaps[0], bitmaps[1]);
+    r.wash = WASH;
+    r.washOn = WASH_ON;
+    return r;
+  };
+  let renderer = makeRenderer();
 
   // ------------------------------------------------------------------ the stage
   /** CSS size of the canvas, buffer pixels per CSS pixel, and the margins at full view. */
@@ -411,7 +423,7 @@ async function boot(): Promise<void> {
   });
   canvas.addEventListener('webglcontextrestored', () => {
     contextLost = false;
-    renderer = new Renderer(gl, bitmaps[0], bitmaps[1]);
+    renderer = makeRenderer();
     if (scene) drawn = renderer.setScene(scene);
     redraw();
   });
@@ -426,7 +438,7 @@ async function boot(): Promise<void> {
     const p = toWorld(cam, x, y);
     const bloom = frozen !== null ? 1e6 : bloomNow();
     const seal = sealAt(bloom, frozen !== null ? 0 : SEAL_AFTER_BLOOM).alpha;
-    return pick(drawn, scene.landmarks, timeNow(), bloom, seal, p.x, p.y, (slopPx * cam.w) / fitCss());
+    return pick(drawn, scene.landmarks, timeNow(), bloom, seal, p.x, p.y, (slopPx * cam.w) / fitCss(), scene.occ);
   }
 
   /** Sides for the slip, best first; hover passes the pointer's motion so the slip trails it. */
@@ -445,7 +457,7 @@ async function boot(): Promise<void> {
     const t = timeNow();
     const info = { char: charAt(g, t), part: g.part };
     // The card hangs beside the glyph's box as drawn (moved and turned), not beside the pointer.
-    const p = scene ? pose(g, t, scene.landmarks) : g;
+    const p = scene ? pose(g, t, scene.landmarks, scene.occ) : g;
     const at = toScreen(cam, p.x, p.y);
     const fr = canvas.getBoundingClientRect();
     const r = ((g.size * fitCss()) / cam.w / 2) * (Math.abs(Math.cos(p.rot)) + Math.abs(Math.sin(p.rot)));
@@ -511,7 +523,7 @@ async function boot(): Promise<void> {
     },
     poseOf(i) {
       const g = drawn[i];
-      return g && scene ? { ...pose(g, timeNow(), scene.landmarks), char: charAt(g, timeNow()) } : null;
+      return g && scene ? { ...pose(g, timeNow(), scene.landmarks, scene.occ), char: charAt(g, timeNow()) } : null;
     },
     toScreen: (wx, wy) => toScreen(cam, wx, wy),
     frames,

@@ -3,8 +3,8 @@ import { Rng } from '../landscape/rng';
 import { H, Paint, type Glyph, type Landmarks, type Scene } from '../landscape/types';
 import { SHIMMER } from '../landscape/rows';
 import { arrayTexture, program, uniforms, type Uniforms } from './gl';
-import { FULLSCREEN_VS, GLYPH_FS, GLYPH_VS, PAPER_FS, SEAL_FS, SEAL_VS } from './shaders';
-import { palette } from './palette';
+import { FULLSCREEN_VS, GLYPH_FS, GLYPH_VS, PAPER_FS, SEAL_FS, SEAL_VS, WASH_FS } from './shaders';
+import { DEFAULT_WASH, filterOf, palette, WASHES, type WashKey } from './palette';
 
 /** Where the camera is, in drawing-buffer pixels. */
 export interface View {
@@ -58,16 +58,23 @@ export class Renderer {
   readonly gl: WebGL2RenderingContext;
   private glyphProg: WebGLProgram;
   private paperProg: WebGLProgram;
+  private washProg: WebGLProgram;
   private sealProg: WebGLProgram;
   private gu: Uniforms;
   private pu: Uniforms;
+  private wu: Uniforms;
   private su: Uniforms;
   private vao: WebGLVertexArrayObject;
   private tri: WebGLVertexArrayObject;
   private instances: WebGLBuffer;
   private msdf: WebGLTexture;
   private cover: WebGLTexture;
+  private washTex: WebGLTexture;
+  private occTex: WebGLTexture;
   private count = 0;
+  /** Whether the washes are laid, and in which palette. */
+  washOn = true;
+  wash: WashKey = DEFAULT_WASH;
   private landmarks: Landmarks | null = null;
   private drops: Float32Array<ArrayBuffer> = new Float32Array(24);
 
@@ -75,12 +82,16 @@ export class Renderer {
     this.gl = gl;
     this.glyphProg = program(gl, GLYPH_VS, GLYPH_FS);
     this.paperProg = program(gl, FULLSCREEN_VS, PAPER_FS);
+    this.washProg = program(gl, FULLSCREEN_VS, WASH_FS);
     this.sealProg = program(gl, SEAL_VS, SEAL_FS);
     this.gu = uniforms(gl, this.glyphProg);
     this.pu = uniforms(gl, this.paperProg);
+    this.wu = uniforms(gl, this.washProg);
     this.su = uniforms(gl, this.sealProg);
     this.msdf = arrayTexture(gl, msdf, atlasMeta.cell, false);
     this.cover = arrayTexture(gl, cover, atlasMeta.cell, true, coverMeans);
+    this.washTex = plainTexture(gl);
+    this.occTex = plainTexture(gl);
 
     this.tri = gl.createVertexArray()!;
     gl.bindVertexArray(this.tri);
@@ -121,6 +132,12 @@ export class Renderer {
     gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
     this.count = drawn.length;
     this.landmarks = scene.landmarks;
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.bindTexture(gl.TEXTURE_2D, this.washTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, scene.wash.w, scene.wash.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, scene.wash.data);
+    gl.bindTexture(gl.TEXTURE_2D, this.occTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, scene.occ.w, scene.occ.h, 0, gl.RED, gl.UNSIGNED_BYTE, scene.occ.data);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
     this.drops = splash(scene.seed);
     return drawn;
   }
@@ -146,6 +163,33 @@ export class Renderer {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     if (!lm) return;
 
+    // Washes, glazed over the paper.
+    if (this.washOn) {
+      const pal = WASHES[this.wash];
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.DST_COLOR, gl.ZERO);
+      gl.useProgram(this.washProg);
+      const wu = this.wu;
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, this.washTex);
+      gl.activeTexture(gl.TEXTURE3);
+      gl.bindTexture(gl.TEXTURE_2D, this.occTex);
+      gl.uniform1i(wu.uWash, 2);
+      gl.uniform1i(wu.uOcc, 3);
+      gl.uniform2f(wu.uCenter, view.cx, view.cy);
+      gl.uniform1f(wu.uScale, view.scale);
+      gl.uniform2f(wu.uViewport, view.width, view.height);
+      gl.uniform1f(wu.uH, H);
+      gl.uniform1f(wu.uBloom, frame.bloom);
+      gl.uniform3fv(wu.uInkF, filterOf(pal.ink));
+      gl.uniform3fv(wu.uRockF, filterOf(pal.rock));
+      gl.uniform3fv(wu.uRockHighF, filterOf(pal.rockHigh));
+      gl.uniform3fv(wu.uEarthF, filterOf(pal.earth));
+      gl.uniform3fv(wu.uCoolF, filterOf(pal.cool));
+      gl.uniform4fv(wu.uK, pal.k);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+
     // Glyphs, premultiplied, back to front.
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -156,8 +200,11 @@ export class Renderer {
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.msdf);
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.cover);
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, this.occTex);
     gl.uniform1i(u.uMsdf, 0);
     gl.uniform1i(u.uCover, 1);
+    gl.uniform1i(u.uOcc, 3);
     gl.uniform2f(u.uCenter, view.cx, view.cy);
     gl.uniform1f(u.uScale, view.scale);
     gl.uniform2f(u.uViewport, view.width, view.height);
@@ -195,6 +242,19 @@ export class Renderer {
     }
     gl.bindVertexArray(null);
   }
+}
+
+/** A linear-filtered 2D texture, clamped at the edges, filled when a scene arrives. */
+function plainTexture(gl: WebGL2RenderingContext): WebGLTexture {
+  const tex = gl.createTexture();
+  if (!tex) throw new Error('createTexture failed');
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  return tex;
 }
 
 /** A few droplets squeezed out where the seal hit, mostly off one corner, in seal units. */

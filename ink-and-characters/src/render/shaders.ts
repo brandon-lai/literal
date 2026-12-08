@@ -38,8 +38,10 @@ layout(location = 0) in vec2 aCorner;
 layout(location = 1) in vec4 aPos;   // x, y, size, rotation
 layout(location = 2) in vec4 aP;     // motion parameters, see landscape/anim.ts
 layout(location = 3) in vec4 aLook;  // tone, blur, bleed, birth
-layout(location = 4) in vec4 aKind;  // atlas layer, motion, paint, unused
+layout(location = 4) in vec4 aKind;  // atlas layer, motion, paint, depth
 
+precision highp sampler2D;
+uniform sampler2D uOcc;  // depth of the frontmost form, 0 farthest to 1 nearest
 uniform vec2 uCenter;
 uniform float uScale;
 uniform vec2 uViewport;
@@ -110,6 +112,12 @@ void main() {
   } else if (motion == 5) {
     x = wrapf(x + aP.x * uTime, -0.05, 1.05);
     y += aP.y * sin(aP.z * uTime + aP.w);
+  }
+  // Anything that moves goes behind whatever nearer form it passes: mist behind a bank,
+  // birds behind the peak. Static glyphs were only ever placed where nothing hides them.
+  if (motion == 1 || motion == 2 || motion == 4 || motion == 5) {
+    float front = texture(uOcc, vec2(x, y / ${H.toFixed(6)})).r;
+    alpha *= 1.0 - smoothstep(0.004, 0.012, front - aKind.w);
   }
 
   float birth = aLook.w;
@@ -322,6 +330,65 @@ void main() {
   v += fibres(w, 0.0042, 0.00007, 0.03, 20u);
   v += fibres(w, 0.0012, 0.000022, 0.025, 40u);
   outColor = vec4(uPaper * (1.0 + v), 1.0);
+}
+`;
+
+/* ------------------------------------------------------------------- wash */
+
+/*
+ * The washes, glazed over the paper with a multiply blend. Each channel of the wash
+ * texture is an amount of one pigment; the pigment's filter is mixed in by that amount.
+ * Pigment settles unevenly in the paper's fibres, so the amount carries a fine
+ * zero-mean granulation that fades out, like the paper's octaves, once it is smaller
+ * than a few pixels. During the opening bloom a wash lands after the ink above it,
+ * far forms first, timed by the depth texture.
+ */
+export const WASH_FS = /* glsl */ `#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+
+uniform vec2 uCenter;
+uniform float uScale;
+uniform vec2 uViewport;
+uniform float uH;
+uniform float uBloom;
+uniform sampler2D uWash;
+uniform sampler2D uOcc;
+uniform vec3 uInkF;
+uniform vec3 uRockF;
+uniform vec3 uRockHighF;
+uniform vec3 uEarthF;
+uniform vec3 uCoolF;
+uniform vec4 uK;
+out vec4 outColor;
+
+${COMMON}
+
+float octave(vec2 w, float wavelength, float amp, uint salt) {
+  float px = wavelength * uScale;
+  return amp * smoothstep(2.0, 8.0, px) * vnoise(w / wavelength, salt);
+}
+
+void main() {
+  vec2 px = vec2(gl_FragCoord.x, uViewport.y - gl_FragCoord.y);
+  vec2 w = uCenter + (px - 0.5 * uViewport) / uScale;
+  if (w.x < 0.0 || w.x > 1.0 || w.y < 0.0 || w.y > uH) {
+    outColor = vec4(1.0);
+    return;
+  }
+  vec2 uv = vec2(w.x, w.y / uH);
+  vec4 a = texture(uWash, uv) * uK;
+  float depth = texture(uOcc, uv).r;
+  a *= smoothstep(0.6 + 1.8 * depth, 1.4 + 1.8 * depth, uBloom);
+  a *= 1.0 + octave(w, 0.006, 0.6, 51u) + octave(w, 0.0019, 0.45, 52u);
+  a = clamp(a, 0.0, 1.0);
+  vec3 rock = mix(uRockHighF, uRockF, smoothstep(0.3, 0.95, w.y));
+  vec3 f = mix(vec3(1.0), uInkF, a.r);
+  f *= mix(vec3(1.0), rock, a.g);
+  f *= mix(vec3(1.0), uEarthF, a.b);
+  f *= mix(vec3(1.0), uCoolF, a.a);
+  outColor = vec4(f, 1.0);
 }
 `;
 

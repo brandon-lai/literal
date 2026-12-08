@@ -9,7 +9,7 @@ export interface Cam {
 }
 
 export const MIN_ZOOM = 1;
-export const MAX_ZOOM = 64;
+export const MAX_ZOOM = 256;
 
 export const FULL: Cam = { x: W / 2, y: H / 2, w: 1 };
 

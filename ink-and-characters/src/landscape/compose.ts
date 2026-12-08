@@ -329,7 +329,7 @@ function layout(world: World, vn: ValueNoise, r: Rng): Layout {
   const boatAt: P = [rv.centre[bi][0] + r.range(-0.02, 0.02), rv.centre[bi][1] + r.range(-0.004, 0.006)];
   const bt = makeBoat(r, boatAt[0], boatAt[1], 0.046, r.chance(0.5) ? 1 : -1);
   world.add('boat', D.boat, bt.hull, null);
-  world.add('fisherman', D.boat + 0.01, bt.man, null);
+  world.add('fisherman', D.boat, bt.man, null);
 
   // Near banks either side of the river.
   const nlM = flatMount(vn, r, { cx: r.range(0, 0.06), base: r.range(1.46, 1.5), wid: 0.42, hei: 0.09, seed: seed(), layers: 6 });
