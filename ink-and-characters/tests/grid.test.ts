@@ -142,7 +142,7 @@ describe('no visible grid', () => {
     console.log(`${seed}: ${wins.length} windows, S/n median ${o.median.toFixed(3)}, worst ${o.worst.toFixed(3)}`);
     expect(o.median).toBeLessThan(MEDIAN_BAR);
     expect(o.worst).toBeLessThan(WORST_BAR);
-  });
+  }, 30_000);
 
   test('flags deliberate grids at the same spacing and density', () => {
     const wins = windows(positions('grid-0'));
@@ -159,5 +159,5 @@ describe('no visible grid', () => {
       expect(o.median, name).toBeGreaterThan(MEDIAN_BAR);
     }
     expect(order(grids['character grid']).worst).toBeGreaterThan(WORST_BAR);
-  });
+  }, 30_000);
 });

@@ -3,8 +3,8 @@ import { Rng } from './rng';
 /**
  * Variable-radius Poisson-disk placement on a spatial hash. Each glyph claims a
  * disc of radius r (half its spacing); two discs may not overlap. Points come from
- * dart throwing with density-driven acceptance, or from jittered chains along
- * contour lines, so there is no lattice anywhere for the eye to find.
+ * variable-radius dart throwing (stipple) or from jittered chains along brush
+ * paths, so there is no lattice anywhere for the eye to find.
  */
 export class Placer {
   private grid = new Map<number, number[]>();
@@ -60,30 +60,41 @@ export class Placer {
   }
 }
 
-export interface DartSpec {
+export interface StippleSpec {
   x0: number;
   y0: number;
   x1: number;
   y1: number;
-  /** Candidate darts per unit area. */
-  darts: number;
-  /** Acceptance probability at a point, 0 to 1. */
-  density: (x: number, y: number) => number;
-  /** Exclusion radius for a glyph at this point. */
-  radius: (x: number, y: number) => number;
-  place: (x: number, y: number, r: number) => void;
+  /** Em size of the glyphs. At full ink they sit 0.72 em apart, so neighbours touch. */
+  size: number;
+  /** Ink density at a point, 0 to about 1.4. */
+  ink: (x: number, y: number) => number;
+  /** Below this density the paper stays bare. */
+  floor?: number;
+  /** Darts per full-ink disc; more darts pack closer to the maximal spacing. */
+  tries?: number;
+  place: (x: number, y: number, ink: number) => void;
 }
 
-export function throwDarts(placer: Placer, rng: Rng, spec: DartSpec): void {
+/**
+ * Variable-radius Poisson disc. Spacing shrinks with the square root of the ink
+ * density, so the number of glyphs per area follows the density map: dark areas
+ * pack tightly and washes stay sparse. (Accepting darts with probability equal to
+ * the density does not do this: with enough darts every region saturates at the
+ * same packing and the modulation is lost.)
+ */
+export function stipple(placer: Placer, rng: Rng, spec: StippleSpec): void {
+  const floor = spec.floor ?? 0.15;
+  const r0 = spec.size * 0.36;
   const area = (spec.x1 - spec.x0) * (spec.y1 - spec.y0);
-  const n = Math.ceil(area * spec.darts);
+  const n = Math.ceil((area / (Math.PI * r0 * r0)) * (spec.tries ?? 2.5));
   for (let i = 0; i < n; i++) {
     const x = spec.x0 + (spec.x1 - spec.x0) * rng.next();
     const y = spec.y0 + (spec.y1 - spec.y0) * rng.next();
-    const d = spec.density(x, y);
-    if (d <= 0 || rng.next() >= d) continue;
-    const r = spec.radius(x, y);
-    if (placer.tryAdd(x, y, r)) spec.place(x, y, r);
+    const d = spec.ink(x, y);
+    if (!(d >= floor)) continue;
+    const r = r0 / Math.sqrt(Math.min(d, 1.4));
+    if (placer.tryAdd(x, y, r)) spec.place(x, y, d);
   }
 }
 

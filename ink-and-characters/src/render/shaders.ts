@@ -1,4 +1,4 @@
-import { FALL_SAMPLES } from '../landscape/types';
+import { FALL_SAMPLES, H } from '../landscape/types';
 
 /*
  * Shared GLSL. The hash is the PCG integer hash from Jarzynski and Olano, "Hash
@@ -181,6 +181,8 @@ void main() {
   float lod = vShade.y;
   float opacity = vShade.z;
   if (opacity <= 0.002) discard;
+  // Ink stays on the paper; a form that runs off the edge is cut by it, not drawn on the mount.
+  if (vWorld.x < 0.0 || vWorld.x > 1.0 || vWorld.y < 0.0 || vWorld.y > ${H.toFixed(6)}) discard;
   float wet = vMisc.x;
   float blurPx = vMisc.y;
   int paint = int(vMisc.z + 0.5);

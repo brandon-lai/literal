@@ -106,13 +106,14 @@ describe.each(SEEDS)('seed %s', (seed) => {
     }
   });
 
-  test('the waterfall streams in paper white and stays in its channel', () => {
+  test('the waterfall streams in pale ink down a bare channel and stays in it', () => {
     const s = scene(seed);
     const falling = s.glyphs.filter((g) => g.anim === Anim.Stream);
     expect(falling.length).toBeGreaterThan(30);
     for (const g of falling) {
       expect(g.element).toBe('waterfall');
-      expect(g.paint).toBe(Paint.Paper);
+      expect(g.paint).toBe(Paint.Ink);
+      expect(g.tone).toBeLessThanOrEqual(0.4);
       for (const t of TIMES) {
         const p = pose(g, t, s.landmarks);
         expect(p.y).toBeGreaterThanOrEqual(g.p[1] - 1e-9);
