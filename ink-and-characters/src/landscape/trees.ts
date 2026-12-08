@@ -25,8 +25,33 @@ interface Limb {
   half: number[];
 }
 
-/** A bent limb, after branch(): three segments, each turning by up to `ben`, tapering to half width. */
-function limb(vn: ValueNoise, rng: Rng, root: P, hei: number, wid: number, ang: number, n0: number): Limb {
+/** Catmull-Rom through the joints, so a limb bends rather than kinks. */
+function through(t: P[], det: number): P[] {
+  const g = t.length - 1;
+  const at = (k: number): P => {
+    if (k < 0) return [2 * t[0][0] - t[1][0], 2 * t[0][1] - t[1][1]];
+    if (k > g) return [2 * t[g][0] - t[g - 1][0], 2 * t[g][1] - t[g - 1][1]];
+    return t[k];
+  };
+  const out: P[] = [];
+  for (let i = 0; i <= g * det; i++) {
+    const k = Math.min(g - 1, Math.floor(i / det));
+    const u = i / det - k;
+    const [p0, p1, p2, p3] = [at(k - 1), at(k), at(k + 1), at(k + 2)];
+    const u2 = u * u;
+    const u3 = u2 * u;
+    const f = (a: number, b: number, c: number, d: number) =>
+      0.5 * (2 * b + (-a + c) * u + (2 * a - 5 * b + 4 * c - d) * u2 + (-a + 3 * b - 3 * c + d) * u3);
+    out.push([f(p0[0], p1[0], p2[0], p3[0]), f(p0[1], p1[1], p2[1], p3[1])]);
+  }
+  return out;
+}
+
+/**
+ * A bent limb, after branch(): three segments, each turning by up to `ben`, tapering to
+ * half width, drawn as a curve through the joints. `flare` widens the foot (a trunk's).
+ */
+function limb(vn: ValueNoise, rng: Rng, root: P, hei: number, wid: number, ang: number, n0: number, flare = 0): Limb {
   const ben = Math.PI * 0.2;
   const g = 3;
   const t: [number, number][] = [[0, 0]];
@@ -52,21 +77,14 @@ function limb(vn: ValueNoise, rng: Rng, root: P, hei: number, wid: number, ang: 
   const left: P[] = [];
   const right: P[] = [];
   const half: number[] = [];
-  for (let i = 0; i <= tl; i++) {
-    const a = t[Math.floor(i / det)];
-    const b = t[Math.min(g, Math.ceil(i / det))];
-    const p = (i % det) / det;
-    const x = a[0] * (1 - p) + b[0] * p;
-    const y = a[1] * (1 - p) + b[1] * p;
-    spine.push([root[0] + x, root[1] + y]);
-  }
+  for (const [x, y] of through(t, det)) spine.push([root[0] + x, root[1] + y]);
   for (let i = 0; i <= tl; i++) {
     const q0 = spine[Math.max(0, i - 1)];
     const q1 = spine[Math.min(tl, i + 1)];
     const ang2 = Math.atan2(q1[1] - q0[1], q1[0] - q0[0]);
     const woff = (vn.noise(i * 0.3, n0) - 0.468) * wid * hei * 12.5;
     const bump = i % det === 0 && i > 0 && i < tl ? rng.next() * wid * 0.6 : 0;
-    const nw = wid * (((tl - i) / tl) * 0.5 + 0.5) * (i === tl ? 0.4 : 1);
+    const nw = wid * (((tl - i) / tl) * 0.5 + 0.5) * (i === tl ? 0.4 : 1) * (1 + flare * Math.exp(-i / (0.07 * tl)));
     const [x, y] = spine[i];
     left.push([x + Math.cos(ang2 + Math.PI / 2) * (nw + woff + bump), y + Math.sin(ang2 + Math.PI / 2) * (nw + woff + bump)]);
     right.push([x + Math.cos(ang2 - Math.PI / 2) * (nw - woff + bump), y + Math.sin(ang2 - Math.PI / 2) * (nw - woff + bump)]);
@@ -134,7 +152,7 @@ function twig(rng: Rng, at: P, dep: number, o: { wid: number; ang: number; sca: 
 export function growPine(vn: ValueNoise, rng: Rng, root: P, hei: number, depth: number, lean = 0): Pine {
   const wid = hei * 0.022;
   const n0 = rng.next() * 100;
-  const trunk = limb(vn, rng, root, hei, wid, -Math.PI / 2 + lean, n0);
+  const trunk = limb(vn, rng, root, hei, wid, -Math.PI / 2 + lean, n0, 0.7);
   const pine: Pine = { depth, hei, trunk, limbs: [], twigs: [], tufts: [], ids: [] };
   const outline = [...trunk.left, ...[...trunk.right].reverse()];
   const n = outline.length;
@@ -174,7 +192,7 @@ export function registerPine(world: World, pine: Pine, name: string): void {
   const bark: Fill = { top: pine.trunk.spine[pine.trunk.spine.length - 1][1], bottom: pine.trunk.spine[0][1], earth: 0.14, ink: 0.07 };
   pine.ids = [world.add(`${name}-trunk`, pine.depth, limbPoly(pine.trunk), bark).id];
   for (const l of pine.limbs) pine.ids.push(world.add(`${name}-limb`, pine.depth, limbPoly(l), bark).id);
-  for (const t of pine.tufts) world.add(`${name}-tuft`, pine.depth, tuftPoly(t), { top: 0, bottom: 1, cool: 0.16, ink: 0.3 });
+  for (const t of pine.tufts) world.add(`${name}-tuft`, pine.depth, tuftPoly(t), { top: 0, bottom: 1, cool: 0.14, ink: 0.2 });
 }
 
 export interface TreeStyle {
@@ -196,14 +214,27 @@ const wood = weighted([['木', 0.82], ['松', 0.18]]);
  */
 export function paintPine(p: Painter, rng: Rng, pine: Pine, st: TreeStyle): void {
   const base: Stroke = { element: 'pine', part: st.part, depth: pine.depth, size: st.size, tone: st.tone, chars: needles, keep: st.keep, blur: st.blur };
+  // Each tuft is a fan of needles, single lines of characters spreading from where it
+  // leaves the twig, the middle ones longest; fans overlap into the dark mass.
   for (const t of pine.tufts) {
     const c = Math.cos(t.ang);
     const s = Math.sin(t.ang);
-    const path: P[] = [[t.x - c * t.len * 0.5, t.y - s * t.len * 0.5], [t.x + c * t.len * 0.5, t.y + s * t.len * 0.5]];
-    p.stroke(path, {
-      ...base, width: t.wid * 1.1, taper: teardrop, tone: clamp(st.tone * (0.85 + 0.3 * t.dark)), pack: 0.62, noi: 0.4,
-      pressMin: 0.8, jitter: 4,
-    }, rng);
+    const ox = t.x - c * t.len * 0.45;
+    const oy = t.y - s * t.len * 0.45;
+    const n = 5 + rng.int(4);
+    const spread = rng.range(1.5, 2.3);
+    // Fans further back in the mass are paler, so the layers read.
+    const tone = clamp(st.tone * (0.85 + 0.3 * t.dark)) * rng.range(0.55, 1);
+    for (let k = 0; k < n; k++) {
+      const v = k / (n - 1) - 0.5;
+      const a = t.ang + spread * v + rng.range(-0.07, 0.07);
+      const len = t.len * rng.range(0.75, 1.05) * (1 - 0.45 * Math.abs(v));
+      const r0 = t.len * 0.1;
+      p.stroke([[ox + Math.cos(a) * r0, oy + Math.sin(a) * r0], [ox + Math.cos(a) * len, oy + Math.sin(a) * len]], {
+        ...base, width: st.size * 0.5, tone: tone * rng.range(0.82, 1), pack: 0.75, noi: 0.3, pressMin: 0.85,
+        taper: (u) => 1 - 0.45 * u, jitter: 3,
+      }, rng);
+    }
   }
   for (const tw of pine.twigs) {
     p.stroke(tw, { ...base, size: st.size * 0.8, tone: st.tone * 0.8, chars: wood, taper: (t) => Math.cos((t * Math.PI) / 2), pressMin: 0.75 }, rng);

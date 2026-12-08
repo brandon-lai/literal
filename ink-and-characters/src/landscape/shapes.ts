@@ -103,9 +103,13 @@ export function flatMount(vn: ValueNoise, rng: Rng, o: MountOpts & { plateau?: n
       const y = (Math.cos(2 * Math.PI * v) + 1) * 0.5 * (vn.noise(u * Math.PI * (o.freq ?? 1) + 10, j * 0.1, o.seed) / 0.468);
       let h = y * o.hei * p;
       const cap = (o.plateau ?? Infinity) * o.hei;
-      if (h > cap) {
-        h = cap;
-        if (j === 0) flat.push([o.cx + u * o.wid * p, o.base - h + hoff]);
+      // Not a mesa: past a knee the height eases off toward the cap, and the low top
+      // rolls a little, as a bank or an island worn down by water does.
+      const knee = 0.75 * cap;
+      if (h > knee) {
+        const roll = 0.6 * o.hei * p * (vn.noise(u * 7 + 3.1, j * 0.1 + 5, o.seed) - 0.47);
+        h = knee + (cap - knee) * Math.tanh((h - knee) / (cap - knee)) + roll * smoothstep(knee, cap, y * o.hei * p);
+        if (j === 0 && y * o.hei * p > cap) flat.push([o.cx + u * o.wid * p, o.base - h + hoff]);
       }
       row.push([o.cx + u * o.wid * p, o.base - h + hoff]);
     }

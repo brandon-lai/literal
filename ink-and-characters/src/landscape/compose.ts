@@ -783,20 +783,26 @@ function placeInscription(p: Painter, rng: Rng): void {
   const top = 0.205;
   lines.forEach((line, col) => {
     let x = 0.917 - col * 0.044;
-    let y = top + rng.range(0, 0.25) * size * col;
-    const drift = rng.range(-0.0007, 0.0007);
+    let y = top + rng.range(0.1, 0.5) * size * col;
+    let lean = rng.range(-0.0012, 0.0012);
     [...line].forEach((ch, i) => {
-      const s = size * rng.range(0.9, 1.08);
+      // A calligrapher writes dense characters larger, and the brush dries down the
+      // column until it is dipped again for the next one.
+      const s = size * (0.84 + 0.018 * (STROKES[ch] ?? 9)) * rng.range(0.95, 1.05);
       p.add({
-        x: x + rng.range(-0.0025, 0.0025), y: y + s / 2, size: s, char: ch,
-        element: 'inscription', part: 'inscription', tone: clamp(0.96 - 0.07 * i * rng.range(0.7, 1.3)), depth: D.paper,
-        blur: 0, bleed: i === 0 ? rng.range(0.35, 0.5) : rng.range(0.04, 0.16), p: [col * 5 + i, 0, 0, 0],
-      }, rng, 3);
-      x += drift + rng.range(-0.0006, 0.0006);
-      y += s * rng.range(1.0, 1.14);
+        x: x + rng.range(-0.0035, 0.0035), y: y + s / 2, size: s, char: ch,
+        element: 'inscription', part: 'inscription', tone: clamp(1 - 0.085 * i * rng.range(0.8, 1.2)), depth: D.paper,
+        blur: 0, bleed: i === 0 ? rng.range(0.4, 0.55) : rng.range(0.02, 0.14) * (1 - i / 6), p: [col * 5 + i, 0, 0, 0],
+      }, rng, 4);
+      lean += rng.range(-0.0006, 0.0006);
+      x += lean;
+      y += s * rng.range(0.98, 1.2);
     });
   });
 }
+
+/** Stroke counts for the inscription's characters, so denser ones are written larger. */
+const STROKES: Record<string, number> = { 行: 6, 到: 8, 水: 4, 窮: 15, 處: 11, 坐: 7, 看: 9, 雲: 12, 起: 10, 時: 10 };
 
 /* ---------------------------------------------------------------- finishing */
 
