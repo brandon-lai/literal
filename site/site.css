@@ -1,0 +1,195 @@
+:root {
+  color-scheme: dark;
+  /* The wall ramp from ink-and-characters/src/styles/tokens.css. */
+  --wall: #1b1915; /* paper-900 */
+  --plate: #2c2a25; /* paper-800 */
+  --rule: #403d37; /* paper-700 */
+  --on-wall: #f2ead8; /* paper-100 */
+  --on-wall-muted: #c3bdb0; /* paper-300 */
+  --focus: #f2ead8;
+  --image-outline: oklch(1 0 0 / 0.1);
+
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'PingFang TC',
+    'Noto Sans CJK TC', sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 40px;
+  --space-2xl: 64px;
+  --radius-thumb: 4px;
+  --radius-focus: 8px;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --dur-fast: 150ms;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--wall);
+  color: var(--on-wall);
+  font: 400 1rem/1.55 var(--font-sans);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+}
+
+::selection {
+  background: var(--on-wall);
+  color: var(--wall);
+}
+
+.lobby {
+  max-width: calc(40rem + 2 * var(--space-lg));
+  margin-inline: auto;
+  padding: clamp(var(--space-xl), 12vh, 112px) max(var(--space-lg), env(safe-area-inset-right))
+    var(--space-2xl) max(var(--space-lg), env(safe-area-inset-left));
+}
+
+h1 {
+  margin: 0 0 var(--space-md);
+  font-family: var(--font-mono);
+  font-size: clamp(2.5rem, 9vw, 3.5rem);
+  font-weight: 400;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+}
+
+.lede {
+  margin: 0;
+  max-width: 34rem;
+  color: var(--on-wall-muted);
+  text-wrap: pretty;
+}
+
+a {
+  color: inherit;
+  text-underline-offset: 0.2em;
+  text-decoration-thickness: 1px;
+}
+
+a:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+.works {
+  margin: var(--space-xl) 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--rule);
+}
+
+.work {
+  position: relative;
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: var(--space-lg);
+  align-items: start;
+  padding: var(--space-lg) 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.work img {
+  display: block;
+  width: 120px;
+  height: 150px;
+  object-fit: cover;
+  border-radius: var(--radius-thumb);
+  outline: 1px solid var(--image-outline);
+  outline-offset: -1px;
+  background: var(--plate);
+}
+
+.work h2 {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.3;
+  text-wrap: balance;
+}
+
+.work h2 a {
+  text-decoration: none;
+}
+
+/* The title's link covers the whole entry, so the picture and text are one target. */
+.work h2 a::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-focus);
+}
+
+.work h2 a:focus-visible {
+  outline: none;
+}
+
+.work h2 a:focus-visible::after {
+  outline: 2px solid var(--focus);
+  outline-offset: 4px;
+}
+
+.work p {
+  margin: var(--space-sm) 0 0;
+  color: var(--on-wall-muted);
+  text-wrap: pretty;
+}
+
+.work .meta {
+  margin-top: var(--space-md);
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.foot {
+  margin: var(--space-xl) 0 0;
+  font-size: 0.875rem;
+  color: var(--on-wall-muted);
+}
+
+.foot a {
+  color: var(--on-wall);
+}
+
+@media (hover: hover) {
+  .work h2 a {
+    text-decoration-line: underline;
+    text-decoration-color: transparent;
+    transition: text-decoration-color var(--dur-fast) var(--ease-out);
+  }
+
+  .work:hover h2 a {
+    text-decoration-color: currentColor;
+  }
+}
+
+@media (max-width: 480px) {
+  .work {
+    grid-template-columns: 88px minmax(0, 1fr);
+    gap: var(--space-md);
+  }
+
+  .work img {
+    width: 88px;
+    height: 110px;
+  }
+}
+
+@media (forced-colors: active) {
+  .work h2 a:focus-visible::after {
+    outline-color: Highlight;
+  }
+}
