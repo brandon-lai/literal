@@ -250,9 +250,12 @@ The painting is fitted inside margins at full view, so nothing covers it until y
 and below on phones, plus the device's safe-area insets. The rail sits centred in the
 bottom margin. Where the wall beside the scroll is wide enough (320 px or more), the wall
 label hangs to the right of it with its foot level with the scroll's bottom edge, the way
-a museum hangs one; otherwise it sits in the top margin and shortens to the title and one
-line. A larger default text size can make it taller than the margin; then the top and
-bottom margins grow to hold it, and the painting gives up the room. In About, the dictionary
+a museum hangs one, as long as it is no taller than the scroll and its longest word fits.
+Otherwise it sits in the top margin, starting at the scroll's left edge, and shortens to
+the title and one line. A larger default text size or a zoomed-in browser can make it
+taller than the margin. Then it first takes the page's full width, where it wraps least,
+and only if it still doesn't fit do the top and bottom margins grow to hold it. The
+painting gives up only that much room. In About, the dictionary
 table scrolls sideways in its own box when it can't fit, and only then joins the tab
 order. Zooming in is stepping close, so the label fades away and the rail floats over the
 paper on its own plate. The one thing allowed over the painting at full view is the notice

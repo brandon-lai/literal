@@ -26,9 +26,11 @@
 //   input    drag, wheel, double-click, hover, the keyboard, the control rail,
 //            About, motion, New painting (and Back while one is composing), and on
 //            a touch phone tap, pinch and one-finger pan, all sent as real input events
-//   layout   at 320 px and with 20, 24 and 32 px default text: the About sheet never
-//            scrolls sideways, the dictionary scrolls in its own box and by keyboard,
-//            and the label above the painting is whole and clear of it
+//   layout   at 320 px, at 400% zoom (320x256), on a landscape phone and with 20, 24
+//            and 32 px default text: the About sheet never scrolls sideways, the
+//            dictionary scrolls in its own box and by keyboard, the label is whole and
+//            clear of the painting, and the painting gives up room only as far as the
+//            label needs at the page's full width
 //   network  every request in a session; fails on anything off the origin
 //   all      every check above
 //
@@ -1095,8 +1097,19 @@ async function layout() {
     const shown = [...l.children].filter((e) => e.getClientRects().length > 0);
     const top = Math.min(...shown.map((e) => e.getBoundingClientRect().top));
     const bottom = Math.max(...shown.map((e) => e.getBoundingClientRect().bottom));
-    const artT = parseFloat(getComputedStyle(r).getPropertyValue('--art-t'));
-    return { mode: r.dataset.label, top, bottom, artT };
+    const box = l.getBoundingClientRect();
+    const v = (n) => parseFloat(getComputedStyle(r).getPropertyValue(n));
+    // How tall the label above the painting would be at the page's full width, the least it can need.
+    let wide = bottom - top;
+    if (r.dataset.label !== 'side') {
+      const left = l.style.left;
+      l.style.left = '16px';
+      const rs = shown.map((e) => e.getBoundingClientRect());
+      wide = Math.max(...rs.map((x) => x.bottom)) - Math.min(...rs.map((x) => x.top));
+      l.style.left = left;
+    }
+    return { mode: r.dataset.label, top, bottom, wide, left: box.left, right: box.right, sw: l.scrollWidth, cw: l.clientWidth,
+      artL: v('--art-l'), artR: v('--art-r'), artT: v('--art-t') };
   })()`;
   const SHEET = `(() => {
     const s = document.querySelector('#about'), body = s.querySelector('.sheet-body'), wrap = s.querySelector('.dict-wrap');
@@ -1108,8 +1121,11 @@ async function layout() {
   const cases = [
     [320, 568, 16],
     [320, 568, 20],
+    [320, 568, 32],
+    [320, 256, 16],
     [390, 844, 24],
     [390, 844, 32],
+    [844, 390, 24],
     [768, 1024, 32],
     [1440, 900, 32],
   ];
@@ -1122,8 +1138,22 @@ async function layout() {
       await sleep(800);
       await b.shot(join(dir, `${w}x${h}-${px}px.png`));
       const l = await b.eval(LABEL);
-      const clear = l.mode === 'top' ? l.artT - l.bottom : Infinity;
-      check(`layout ${name}: the label is whole${l.mode === 'top' ? ' and clear of the painting' : ''}`, l.top >= 0 && l.bottom <= h && clear >= 0, `${l.mode}, label ${l.top.toFixed(1)}–${l.bottom.toFixed(1)} px${l.mode === 'top' ? `, painting from ${l.artT.toFixed(1)} px` : ''}`);
+      const above = l.mode !== 'side';
+      const clear = above ? l.artT - l.bottom : l.top - l.artT + 0.5;
+      check(
+        `layout ${name}: the label is whole and ${above ? 'clear of' : 'no taller than'} the painting`,
+        l.top >= 0 && l.bottom <= h && l.left >= 0 && l.right <= w && l.sw <= l.cw + 1 && clear >= 0,
+        `${l.mode}, label ${l.left.toFixed(1)}–${l.right.toFixed(1)} × ${l.top.toFixed(1)}–${l.bottom.toFixed(1)} px, lines ${l.sw} px in ${l.cw} px; painting from ${l.artT.toFixed(1)} px`,
+      );
+      // The painting gives up room only as far as the label needs at the page's full width.
+      const band = w < 560 ? 68 : 72;
+      const full = Math.min(w - 2 * (w < 560 ? 0 : 32), (h - 2 * band) / H);
+      const pw = l.artR - l.artL;
+      check(
+        `layout ${name}: the painting keeps its size unless the label needs the room`,
+        pw >= full - 0.5 || l.artT <= l.wide + 4.5,
+        `painting ${pw.toFixed(1)} px wide, ${full.toFixed(1)} px with the usual margins; ${l.mode}, label ${(l.bottom - l.top).toFixed(1)} px tall, ${l.wide.toFixed(1)} px at full width`,
+      );
 
       const at = await b.eval(`(() => { const r = document.querySelector('[data-action=about]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
       await b.mouse('mouseMoved', at[0], at[1]);

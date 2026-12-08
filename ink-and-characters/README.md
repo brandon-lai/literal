@@ -155,7 +155,7 @@ The unit tests ([`tests/`](tests/)) compose 24 seeds and check that:
 | `grid` | The same spot at 1×, 4× and 16×. |
 | `seeds` | The full view on a 390-pixel phone, then three paintings made by tapping New painting. `SEEDS=a,b,c,d` paints those seeds instead. |
 | `input` | Drag, wheel, double-click, hover, the slip, Escape, the keyboard, the toolbar, About, pause, New painting with Back and Forward (and Back pressed while one is still being painted), and on a touch phone tap, pinch, double-tap and one-finger pan. |
-| `layout` | At 320 pixels wide and with 20, 24 and 32 px default text: About never scrolls sideways or cuts a line off, the dictionary scrolls in its own box and by keyboard, and the label above the painting is whole and clear of it. |
+| `layout` | At 320 pixels wide, at 400% zoom (320×256), on a landscape phone (844×390), on a tablet and a desktop, and with 20, 24 and 32 px default text: About never scrolls sideways or cuts a line off, the dictionary scrolls in its own box and by keyboard, the label is whole and clear of the painting, and the painting gives up room only as far as the label needs at the page's full width. |
 | `network` | Every request stays on the page's own origin. |
 
 Results on the final build. Every check except `fps` was run again on the live site, and all passed:

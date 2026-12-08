@@ -155,6 +155,9 @@ dd {
   left: calc(var(--art-r) + var(--space-2xl));
   bottom: var(--art-b);
   width: 260px;
+  /* A larger default text size can make a word wider than the column; the column grows to
+     hold it, and the script moves the label above the painting if the wall can't. */
+  min-width: min-content;
 }
 /* Not enough wall beside the scroll: the label moves into the margin above it, title and
    one line. This is also the layout before the script has measured anything. */
@@ -175,6 +178,16 @@ dd {
 }
 :root:not([data-label='side']) .wall-short {
   display: block;
+}
+/* Too long to start at the painting's left edge (larger text, or a short window): the label
+   takes the page's width before the painting gives up any room. */
+:root[data-label='top-wide'] .wall-label {
+  left: var(--space-lg);
+}
+/* Only at text sizes beyond 200%: a word wider than the page breaks instead of running off it. */
+:root[data-label='top-wide'] .wall-label > * {
+  min-width: 0;
+  overflow-wrap: break-word;
 }
 /* Stepping close to the painting: the label isn't needed and would cover the paper. */
 [data-zoomed='true'] .wall-label {

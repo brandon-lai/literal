@@ -168,25 +168,41 @@ async function boot(): Promise<void> {
       root.style.setProperty('--art-b', `${top.toFixed(1)}px`);
       return { left, top };
     };
+    const label = $('.wall-label');
+    const margin = parseFloat(getComputedStyle(root).getPropertyValue('--space-lg')) || 16;
+    const fitsAcross = () => label.scrollWidth <= label.clientWidth + 1;
     let { left, top } = art();
-    root.dataset.label = left >= 320 ? 'side' : 'top';
-    if (left >= 320) return;
-    // Above the painting, the label has the top margin to itself. A larger default text
-    // size can make it taller than that, so the margins grow and the painting gives up
-    // the room. Each step can narrow the label and wrap it again, hence the few rounds.
-    for (let i = 0; i < 4; i++) {
-      const need = topLabelHeight() + safeTop + 4;
-      if (need <= top + 0.5) break;
-      stage.my = need;
-      ({ top } = art());
+    const fits = () => fitsAcross() && labelHeight() + safeTop + 4 <= top + 0.5;
+    if (left >= 320) {
+      // Beside the painting if the wall holds it: no taller than the painting, and clear of
+      // the window's edge with its longest word.
+      root.dataset.label = 'side';
+      if (fitsAcross() && label.getBoundingClientRect().right <= stage.cssW - margin + 0.5 && labelSpan().top >= top - 0.5) return;
     }
+    // Above the painting, starting at its left edge, if that fits the top margin.
+    root.dataset.label = 'top';
+    if (fits()) return;
+    // Otherwise the label takes the page's width, where it wraps least. If it is still too
+    // tall, the margins grow to hold it and the painting gives up the room; then the label
+    // goes back to the painting's edge if it fits there as well.
+    root.dataset.label = 'top-wide';
+    if (fits()) return;
+    stage.my = labelHeight() + safeTop + 4;
+    ({ top } = art());
+    root.dataset.label = 'top';
+    if (fits()) return;
+    root.dataset.label = 'top-wide';
   }
 
-  /** From the top of the label's title to the bottom of its last line, as shown above the painting. */
-  function topLabelHeight(): number {
+  /** From the top of the label's title to the bottom of its last line, as shown. */
+  function labelSpan(): { top: number; bottom: number } {
     const shown = [...$('.wall-label').children].filter((e) => e.getClientRects().length > 0);
-    if (!shown.length) return 0;
-    return shown[shown.length - 1].getBoundingClientRect().bottom - shown[0].getBoundingClientRect().top;
+    if (!shown.length) return { top: 0, bottom: 0 };
+    return { top: shown[0].getBoundingClientRect().top, bottom: shown[shown.length - 1].getBoundingClientRect().bottom };
+  }
+  function labelHeight(): number {
+    const s = labelSpan();
+    return s.bottom - s.top;
   }
 
   function safeInsets(): { t: number; r: number; b: number; l: number } {
