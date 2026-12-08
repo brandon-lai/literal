@@ -1,0 +1,158 @@
+import { describe, expect, test } from 'vitest';
+import dictionary from '../src/data/dictionary.json';
+import atlas from '../src/data/glyphs.json';
+import { charAt, pose } from '../src/landscape/anim';
+import { composeScene } from '../src/landscape/compose';
+import { Anim, Paint, type ElementId, type Scene } from '../src/landscape/types';
+
+const SEED_COUNT = Number(process.env.INK_SEEDS ?? 24);
+const SEEDS = Array.from({ length: SEED_COUNT }, (_, i) => `test-${i}`);
+const scenes = new Map<string, Scene>();
+const scene = (seed: string): Scene => {
+  let s = scenes.get(seed);
+  if (!s) scenes.set(seed, (s = composeScene(seed)));
+  return s;
+};
+
+// The dictionary rows, read straight from the data file the README cites.
+const ROW = new Map<string, Set<string>>();
+for (const el of dictionary.elements) ROW.set(el.id, new Set([el.primary, ...el.variants]));
+ROW.set('inscription', new Set(dictionary.inscription.lines.join('')));
+const SHIMMER = new Set(dictionary.shimmer);
+
+// Which dictionary element each region of the picture may draw from.
+const REGION: Record<string, ElementId[]> = {
+  'main-peak': ['mountain'],
+  'far-range': ['mountain'],
+  'foreground-rock': ['cliff'],
+  bank: ['cliff'],
+  'waterfall-rock': ['cliff'],
+  moss: ['moss'],
+  foliage: ['moss'],
+  pine: ['pine'],
+  grove: ['pine'],
+  river: ['river'],
+  waterfall: ['waterfall'],
+  pool: ['waterfall'],
+  mist: ['mist'],
+  cloud: ['cloud'],
+  moon: ['moon'],
+  bird: ['bird'],
+  boat: ['boat'],
+  fisherman: ['fisherman'],
+  pavilion: ['pavilion'],
+  inscription: ['inscription'],
+};
+
+const TIMES = Array.from({ length: 41 }, (_, i) => i * 0.75);
+
+describe.each(SEEDS)('seed %s', (seed) => {
+  test('every glyph matches its region and its element’s dictionary row', () => {
+    const s = scene(seed);
+    const inAtlas = new Set(atlas.chars);
+    for (const g of s.glyphs) {
+      const allowed = REGION[g.part];
+      expect(allowed, `unknown part ${g.part}`).toBeDefined();
+      expect(allowed).toContain(g.element);
+      const row = ROW.get(g.element)!;
+      for (const t of TIMES) {
+        const ch = charAt(g, t);
+        if (!row.has(ch)) throw new Error(`${g.part}/${g.element} shows ${ch} at ${t}s, outside ${[...row].join('')}`);
+        if (!inAtlas.has(ch)) throw new Error(`${ch} is not in the atlas`);
+      }
+      expect(Number.isFinite(g.x + g.y + g.size + g.rot + g.tone + g.birth + g.bleed)).toBe(true);
+      expect(g.size).toBeGreaterThan(0);
+      expect(g.tone).toBeGreaterThanOrEqual(0);
+      expect(g.tone).toBeLessThanOrEqual(1);
+    }
+    expect(ROW.get('seal')!.has('賴')).toBe(true);
+  });
+
+  test('only river glyphs shimmer, and only through 水 波 流', () => {
+    const s = scene(seed);
+    const shimmering = s.glyphs.filter((g) => g.anim === Anim.Shimmer);
+    expect(shimmering.length).toBeGreaterThan(50);
+    const seen = new Set<string>();
+    for (const g of s.glyphs) {
+      if (g.anim !== Anim.Shimmer) {
+        for (const t of TIMES) expect(charAt(g, t)).toBe(g.char);
+        continue;
+      }
+      expect(g.element).toBe('river');
+      for (const t of TIMES) {
+        const ch = charAt(g, t);
+        expect(SHIMMER.has(ch)).toBe(true);
+        seen.add(ch);
+      }
+    }
+    expect([...seen].sort()).toEqual([...SHIMMER].sort());
+  });
+
+  test('the landing glyph is 山 and dominates the frame the camera lands on', () => {
+    const s = scene(seed);
+    const h = s.landmarks.hero;
+    const hero = s.glyphs.find((g) => g.x === h.x && g.y === h.y);
+    expect(hero?.char).toBe('山');
+    expect(hero?.part).toBe('main-peak');
+    // The camera lands with 山 filling 80% of the frame's width (see sequence.ts).
+    const halfW = h.size / 0.8 / 2;
+    const halfH = halfW * (16 / 9);
+    const inFrame = s.glyphs.filter((g) => g !== hero && Math.abs(g.x - h.x) < halfW && Math.abs(g.y - h.y) < halfH);
+    for (const g of inFrame) {
+      expect(g.size).toBeLessThan(h.size * 0.8);
+      // Nothing may sit on top of the landing glyph.
+      expect(Math.hypot(g.x - h.x, g.y - h.y)).toBeGreaterThan(h.size * 0.7);
+    }
+  });
+
+  test('the waterfall streams in paper white and stays in its channel', () => {
+    const s = scene(seed);
+    const falling = s.glyphs.filter((g) => g.anim === Anim.Stream);
+    expect(falling.length).toBeGreaterThan(30);
+    for (const g of falling) {
+      expect(g.element).toBe('waterfall');
+      expect(g.paint).toBe(Paint.Paper);
+      for (const t of TIMES) {
+        const p = pose(g, t, s.landmarks);
+        expect(p.y).toBeGreaterThanOrEqual(g.p[1] - 1e-9);
+        expect(p.y).toBeLessThanOrEqual(g.p[2] + 1e-9);
+      }
+    }
+  });
+});
+
+describe('composition', () => {
+  test('is a pure function of the seed', () => {
+    const a = composeScene('determinism');
+    const b = composeScene('determinism');
+    expect(b).toEqual(a);
+    const c = composeScene('determinism-2');
+    expect(c.glyphs.length === a.glyphs.length && c.glyphs.every((g, i) => g.x === a.glyphs[i].x)).toBe(false);
+  });
+
+  test('the inscription is Wang Wei’s couplet, in two columns read right to left', () => {
+    const s = scene(SEEDS[0]);
+    const ins = s.glyphs.filter((g) => g.part === 'inscription').sort((a, b) => a.p[0] - b.p[0]);
+    expect(ins.map((g) => g.char).join('')).toBe('行到水窮處坐看雲起時');
+    const first = ins.slice(0, 5);
+    const second = ins.slice(5);
+    expect(Math.min(...first.map((g) => g.x))).toBeGreaterThan(Math.max(...second.map((g) => g.x)));
+    for (const col of [first, second]) {
+      for (let i = 1; i < col.length; i++) expect(col[i].y).toBeGreaterThan(col[i - 1].y);
+    }
+  });
+
+  test('the bloom lands back to front within the opening', () => {
+    const s = scene(SEEDS[0]);
+    const mean = (part: string) => {
+      const gs = s.glyphs.filter((g) => g.part === part);
+      return gs.reduce((a, g) => a + g.birth, 0) / gs.length;
+    };
+    expect(mean('far-range')).toBeLessThan(mean('main-peak'));
+    expect(mean('main-peak')).toBeLessThan(mean('foreground-rock'));
+    for (const g of s.glyphs) {
+      expect(g.birth).toBeGreaterThanOrEqual(0);
+      expect(g.birth).toBeLessThanOrEqual(3);
+    }
+  });
+});
