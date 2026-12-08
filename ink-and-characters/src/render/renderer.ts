@@ -1,7 +1,7 @@
 import atlasMeta from '../data/glyphs.json';
 import { Rng } from '../landscape/rng';
 import { H, Paint, type Glyph, type Landmarks, type Scene } from '../landscape/types';
-import { SHIMMER } from '../landscape/compose';
+import { SHIMMER } from '../landscape/rows';
 import { arrayTexture, program, uniforms, type Uniforms } from './gl';
 import { FULLSCREEN_VS, GLYPH_FS, GLYPH_VS, PAPER_FS, SEAL_FS, SEAL_VS } from './shaders';
 import { palette } from './palette';

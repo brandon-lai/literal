@@ -1,4 +1,4 @@
-import { SHIMMER } from './compose';
+import { SHIMMER } from './rows';
 import { smoothstep } from './noise';
 import { Anim, type Glyph, type Landmarks } from './types';
 

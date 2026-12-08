@@ -32,7 +32,7 @@ export interface Stroke {
   noi?: number;
   /** How dry the brush is: the share of the stroke left as gaps, about. */
   dry?: number;
-  chars: (rng: Rng) => string;
+  chars: (rng: Rng, x: number, y: number) => string;
   blur?: number;
   /** Keep every character's centre on this form (texture strokes inside a silhouette). */
   owner?: number;
@@ -97,7 +97,7 @@ export class Painter {
     const m = s.motion?.(rng, x, y);
     const jitter = ((rng.next() * 2 - 1) * (s.jitter ?? 4) * Math.PI) / 180;
     this.add({
-      x, y, size, tone, char: m?.char ?? s.chars(rng), element: s.element, part: s.part, depth: s.depth,
+      x, y, size, tone, char: m?.char ?? s.chars(rng, x, y), element: s.element, part: s.part, depth: s.depth,
       blur: s.blur ?? 0, rot: rot + jitter, anim: m?.anim ?? Anim.Static, p: m?.p ?? [0, 0, 0, 0],
     }, rng, 0);
     return true;
@@ -216,7 +216,7 @@ export class Painter {
       const m = s.motion?.(rng, x, y);
       const jitter = ((rng.next() * 2 - 1) * (s.jitter ?? 4) * Math.PI) / 180;
       this.add({
-        x, y, size, tone, char: m?.char ?? s.chars(rng), element: s.element, part: s.part, depth: s.depth,
+        x, y, size, tone, char: m?.char ?? s.chars(rng, x, y), element: s.element, part: s.part, depth: s.depth,
         blur: s.blur ?? 0, rot: jitter, anim: m?.anim ?? Anim.Static, p: m?.p ?? [0, 0, 0, 0],
       }, rng, 0);
       placed++;

@@ -245,7 +245,7 @@ export interface MountStyle {
   element: ElementId;
   part: string;
   depth: number;
-  chars: (rng: Rng) => string;
+  chars: (rng: Rng, x: number, y: number) => string;
   /** Outline: em size, ink, width at full pressure. */
   line: { size: number; tone: number; width: number };
   tex: TexOpts & { size: number; tone: [number, number] };

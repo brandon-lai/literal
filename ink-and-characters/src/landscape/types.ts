@@ -50,8 +50,19 @@ export interface Landmarks {
   seal: { x: number; y: number; size: number; rot: number };
 }
 
+/** A single-texture image: RGBA for the wash, one byte a texel for depth. */
+export interface Raster {
+  w: number;
+  h: number;
+  data: Uint8Array;
+}
+
 export interface Scene {
   seed: string;
   glyphs: Glyph[];
   landmarks: Landmarks;
+  /** Soft washes in four channels (ink, rock, earth, cool) that the palette colours. */
+  wash: Raster;
+  /** Depth of the frontmost form at each texel, 0 to 255, for characters that move. */
+  occ: Raster;
 }
