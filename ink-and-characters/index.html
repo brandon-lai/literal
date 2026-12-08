@@ -2,11 +2,50 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Ink and Characters</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Ink and Characters: a shan shui painting made only of Chinese characters</title>
+    <meta name="description" content="A generative Chinese landscape in which every mark is a character that means what it shows: 山 for the mountains, 水 for the river, 松 for the pines. Zoom in to read it." />
   </head>
   <body>
-    <main id="app"></main>
+    <main class="room">
+      <div id="viewport" class="viewport" tabindex="0" role="application" aria-roledescription="painting" aria-label="Ink and Characters, a landscape painted in Chinese characters" aria-describedby="keys-hint">
+        <canvas id="ink" aria-hidden="true"></canvas>
+      </div>
+      <p id="keys-hint" class="sr-only">Arrow keys move, plus and minus zoom, 0 shows the whole painting, Enter reads the character at the centre.</p>
+      <section class="sr-only" aria-labelledby="desc-title">
+        <h2 id="desc-title">The painting in words</h2>
+        <p id="painting-desc" lang="en"></p>
+      </section>
+      <div id="card" class="card" hidden aria-hidden="true">
+        <span class="card-glyph" data-card="glyph" lang="zh-Hant"></span>
+        <div class="card-text">
+          <p class="card-meaning" data-card="meaning"></p>
+          <dl class="card-readings">
+            <div><dt>Mandarin</dt><dd data-card="pinyin"></dd></div>
+            <div><dt>Cantonese</dt><dd data-card="jyutping"></dd></div>
+          </dl>
+          <p class="card-where" data-card="where"></p>
+        </div>
+      </div>
+      <nav class="toolbar" aria-label="Painting">
+        <button type="button" data-action="zoom-out" aria-label="Zoom out">−</button>
+        <button type="button" data-action="zoom-in" aria-label="Zoom in">+</button>
+        <button type="button" data-action="reset" aria-label="Whole painting">⤢</button>
+        <button type="button" data-action="motion" aria-label="Pause motion" aria-pressed="false">Ⅱ</button>
+        <button type="button" data-action="regenerate">New painting</button>
+        <button type="button" data-action="about">About</button>
+      </nav>
+      <p id="status" class="sr-only" role="status"></p>
+    </main>
+    <dialog id="about" aria-labelledby="about-title">
+      <h2 id="about-title">Ink and Characters</h2>
+      <p id="about-desc"></p>
+      <div id="dictionary"></div>
+      <button type="button" data-action="close-about">Close</button>
+    </dialog>
+    <div id="fallback" class="fallback" hidden>
+      <p data-why></p>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

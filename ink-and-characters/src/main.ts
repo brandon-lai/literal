@@ -1,4 +1,580 @@
-import dictionary from './data/dictionary.json';
+import './styles/tokens.css';
+import './styles/app.css';
+import coverUrl from './assets/glyphs/cover.png';
+import msdfUrl from './assets/glyphs/msdf.png';
+import { clampCam, FULL, MAX_ZOOM, zoomAbout, type Cam } from './camera';
+import { attach } from './interact';
+import { charAt } from './landscape/anim';
+import { H, type Glyph, type Scene } from './landscape/types';
+import { pick } from './pick';
+import { frameHash, loadBitmap } from './render/gl';
+import { Renderer, type Frame, type View } from './render/renderer';
+import { compose } from './scene';
+import { buildSequence, DURATION, SEAL_AFTER_BLOOM, SEAL_AT, sealAt, type Sequence } from './sequence';
+import { dictionaryHtml } from './ui/about';
+import { announcement, Card } from './ui/card';
+import { describeHtml } from './ui/describe';
 
-const app = document.getElementById('app');
-if (app) app.textContent = `${dictionary.elements.length} elements`;
+/*
+ * Modes, from the query string:
+ *   ?record=1    no interface; the 20 s sequence plays once from the start, fixed seed
+ *   ?frame=reel  an exact 1080×1920 drawing buffer, shown at 1080/devicePixelRatio CSS px
+ *   ?seed=…      any string; the same seed always paints the same picture
+ *   ?t=…         render that exact time and stop (sequence time in record mode)
+ * window.__ink.renderAt(t) does what ?t= does and returns a hash of the pixels.
+ */
+
+const q = new URLSearchParams(location.search);
+const RECORD = q.get('record') === '1';
+const REEL = q.get('frame') === 'reel';
+const tParam = q.get('t');
+const FIXED_T = tParam !== null && tParam.trim() !== '' && Number.isFinite(Number(tParam)) ? Number(tParam) : null;
+/** The seed record mode uses unless told otherwise, and the painting a first visit sees. */
+export const DEFAULT_SEED = 'smoke';
+const REEL_W = 1080;
+const REEL_H = 1920;
+/** Where a still painting stops: mist part-way along, the water mid-shimmer. */
+const STILL_TIME = 6;
+const BUTTON_ZOOM = 1.6;
+
+const root = document.documentElement;
+root.dataset.mode = RECORD ? 'record' : 'interactive';
+root.dataset.frame = REEL ? 'reel' : 'fill';
+
+const $ = <T extends Element = HTMLElement>(sel: string) => document.querySelector(sel) as T;
+
+export interface InkHook {
+  ready: boolean;
+  seed: string;
+  glyphs: number;
+  /** Draw the exact time `t` and stop; returns "WxH:hash" of the pixels. */
+  renderAt(t: number): string;
+  /** Start the record take again from t = 0 (record mode). */
+  play(): void;
+  hash(): string;
+  cam(): Cam;
+  setCam(c: Partial<Cam>): void;
+  sequenceCam(t: number): Cam | null;
+  info(): Record<string, unknown>;
+  scene(): Scene | null;
+  drawn(): readonly Glyph[];
+  /** The glyph under a point in CSS pixels of the viewport, as hover would find it. */
+  pickAt(x: number, y: number, slopPx?: number): { index: number; char: string; part: string } | null;
+  /** World position of a glyph right now, in viewport CSS pixels. */
+  toScreen(wx: number, wy: number): { x: number; y: number };
+  frames: number[];
+}
+
+declare global {
+  interface Window {
+    __ink?: InkHook;
+  }
+}
+
+function randomSeed(): string {
+  const a = crypto.getRandomValues(new Uint32Array(2));
+  return (a[0].toString(36) + a[1].toString(36)).slice(0, 8);
+}
+
+function showFallback(reason: string): void {
+  root.dataset.gl = 'none';
+  const fb = $('#fallback');
+  fb.hidden = false;
+  const why = fb.querySelector('[data-why]');
+  if (why) why.textContent = reason;
+}
+
+async function boot(): Promise<void> {
+  const canvas = $<HTMLCanvasElement>('#ink');
+  const viewport = $('#viewport');
+  const status = $('#status');
+  const desc = $('#painting-desc');
+  const about = $<HTMLDialogElement>('#about');
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+
+  const gl = canvas.getContext('webgl2', {
+    alpha: false,
+    antialias: false,
+    depth: false,
+    stencil: false,
+    premultipliedAlpha: true,
+    preserveDrawingBuffer: false,
+    powerPreference: 'high-performance',
+  });
+  if (!gl) {
+    showFallback('This browser has WebGL2 turned off, or doesn’t have it.');
+    return;
+  }
+
+  const bitmaps = await Promise.all([loadBitmap(msdfUrl), loadBitmap(coverUrl)]);
+  let renderer = new Renderer(gl, bitmaps[0], bitmaps[1]);
+
+  // ------------------------------------------------------------------ the stage
+  /** CSS size of the canvas, buffer pixels per CSS pixel, and the margins at full view. */
+  const stage = { cssW: 1, cssH: 1, ratio: 1, mx: 0, my: 0 };
+  const fitCss = () => Math.max(1e-3, Math.min(stage.cssW - 2 * stage.mx, (stage.cssH - 2 * stage.my) / H));
+
+  function measure(): void {
+    if (REEL) {
+      // One buffer pixel per device pixel, so a screen recording is 1:1. Only a window
+      // too small to hold it shrinks it.
+      const dpr = window.devicePixelRatio || 1;
+      const k = Math.min(1, innerWidth / (REEL_W / dpr), innerHeight / (REEL_H / dpr));
+      stage.cssW = (REEL_W / dpr) * k;
+      stage.cssH = (REEL_H / dpr) * k;
+      stage.ratio = REEL_W / stage.cssW;
+      stage.mx = 0;
+      stage.my = 0;
+      if (canvas.width !== REEL_W) canvas.width = REEL_W;
+      if (canvas.height !== REEL_H) canvas.height = REEL_H;
+      canvas.style.width = `${stage.cssW}px`;
+      canvas.style.height = `${stage.cssH}px`;
+      return;
+    }
+    const r = viewport.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    stage.cssW = Math.max(1, r.width);
+    stage.cssH = Math.max(1, r.height);
+    stage.ratio = dpr;
+    const narrow = stage.cssW < 560;
+    stage.mx = RECORD || narrow ? 0 : 32;
+    stage.my = RECORD ? 0 : narrow ? 56 : 72;
+    const bw = Math.round(stage.cssW * dpr);
+    const bh = Math.round(stage.cssH * dpr);
+    if (canvas.width !== bw) canvas.width = bw;
+    if (canvas.height !== bh) canvas.height = bh;
+  }
+
+  const view = (c: Cam): View => {
+    const scale = (fitCss() * stage.ratio) / c.w;
+    return { cx: c.x, cy: c.y, scale, zoom: 1 / c.w, width: canvas.width, height: canvas.height };
+  };
+  const toWorld = (c: Cam, x: number, y: number) => ({
+    x: c.x + ((x - stage.cssW / 2) * c.w) / fitCss(),
+    y: c.y + ((y - stage.cssH / 2) * c.w) / fitCss(),
+  });
+  const toScreen = (c: Cam, wx: number, wy: number) => ({
+    x: stage.cssW / 2 + ((wx - c.x) * fitCss()) / c.w,
+    y: stage.cssH / 2 + ((wy - c.y) * fitCss()) / c.w,
+  });
+  /** World width across the frame's shorter side at full view. */
+  const shortSide = () => Math.min(stage.cssW, stage.cssH) / fitCss();
+
+  // ------------------------------------------------------------------ state
+  let seed = q.get('seed') || DEFAULT_SEED;
+  let scene: Scene | null = null;
+  let drawn: Glyph[] = [];
+  let seq: Sequence | null = null;
+  let sceneAt = performance.now();
+  let cam: Cam = FULL;
+  let anim: { from: Cam; to: Cam; t0: number; dur: number; anchor: { x: number; y: number } | null } | null = null;
+  let paused = reduced.matches;
+  let motionT = paused ? STILL_TIME : 0;
+  let lastNow = performance.now();
+  let hover = -1;
+  let frozen: number | null = FIXED_T;
+  let recordStart = performance.now();
+  let raf = 0;
+  let contextLost = false;
+  const frames: number[] = [];
+
+  const setCam = (c: Cam) => {
+    cam = clampCam(c, stage.cssW, stage.cssH, fitCss());
+  };
+
+  function install(s: Scene): void {
+    scene = s;
+    drawn = renderer.setScene(s);
+    seq = buildSequence(s.landmarks, shortSide());
+    sceneAt = performance.now();
+    desc.innerHTML = describeHtml(s);
+    root.dataset.seed = s.seed;
+  }
+
+  /** Ease to a camera over ~260 ms; zooms keep `anchor` (a world point) fixed on screen. */
+  function animateTo(to: Cam, anchor: { x: number; y: number } | null = null): void {
+    if (reduced.matches) {
+      anim = null;
+      setCam(to);
+      return;
+    }
+    anim = { from: { ...cam }, to, t0: performance.now(), dur: 260, anchor };
+  }
+
+  function stepAnim(now: number): void {
+    if (!anim) return;
+    const { from, to, anchor } = anim;
+    const f = Math.min(1, (now - anim.t0) / anim.dur);
+    const e = 1 - (1 - f) ** 3;
+    const w = from.w * (to.w / from.w) ** e;
+    const k = w / from.w;
+    const x = anchor ? anchor.x + (from.x - anchor.x) * k : from.x + (to.x - from.x) * e;
+    const y = anchor ? anchor.y + (from.y - anchor.y) * k : from.y + (to.y - from.y) * e;
+    setCam({ x, y, w });
+    if (f >= 1) anim = null;
+  }
+
+  const bloomNow = () => (reduced.matches ? 1e6 : (performance.now() - sceneAt) / 1000);
+
+  function frameFor(now: number): { frame: Frame; c: Cam; live: boolean } {
+    if (RECORD) {
+      const t = frozen ?? Math.min(DURATION, (now - recordStart) / 1000);
+      return {
+        frame: { time: t, bloom: t, seal: sealAt(t, SEAL_AT), hover: -1 },
+        c: seq ? seq.cam(t) : FULL,
+        live: frozen === null && t < DURATION,
+      };
+    }
+    if (frozen !== null) {
+      return { frame: { time: frozen, bloom: 1e6, seal: sealAt(1e6, 0), hover }, c: cam, live: false };
+    }
+    const dt = Math.min(0.1, Math.max(0, now - lastNow) / 1000);
+    lastNow = now;
+    if (!paused) motionT += dt;
+    stepAnim(now);
+    const bloom = bloomNow();
+    return {
+      frame: { time: motionT, bloom, seal: sealAt(bloom, SEAL_AFTER_BLOOM), hover },
+      c: cam,
+      live: !paused || anim !== null || bloom < SEAL_AFTER_BLOOM + 0.6,
+    };
+  }
+
+  function draw(now: number): boolean {
+    if (!scene) {
+      renderer.draw(view(FULL), { time: 0, bloom: -1, seal: sealAt(0, 1), hover: -1 });
+      return false;
+    }
+    const f = frameFor(now);
+    if (RECORD) cam = f.c;
+    renderer.draw(view(f.c), f.frame);
+    return f.live;
+  }
+
+  function loop(now: number): void {
+    raf = 0;
+    frames.push(now);
+    if (frames.length > 4000) frames.splice(0, frames.length - 4000);
+    if (draw(now)) wake();
+  }
+  function wake(): void {
+    if (raf || document.hidden || contextLost) return;
+    raf = requestAnimationFrame(loop);
+  }
+  /** Draw now if nothing is animating (a frozen frame), otherwise let the loop do it. */
+  function redraw(): void {
+    if (frozen !== null) draw(performance.now());
+    else wake();
+  }
+
+  // ------------------------------------------------------------------ resize, visibility, context
+  measure();
+  new ResizeObserver(() => {
+    measure();
+    if (scene) seq = buildSequence(scene.landmarks, shortSide());
+    setCam(cam);
+    draw(performance.now());
+  }).observe(REEL ? document.body : viewport);
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
+    } else {
+      lastNow = performance.now();
+      wake();
+    }
+  });
+  canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    contextLost = true;
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0;
+  });
+  canvas.addEventListener('webglcontextrestored', () => {
+    contextLost = false;
+    renderer = new Renderer(gl, bitmaps[0], bitmaps[1]);
+    if (scene) drawn = renderer.setScene(scene);
+    redraw();
+  });
+
+  // ------------------------------------------------------------------ picking and the card
+  const card = new Card($('#card'));
+  const timeNow = () =>
+    frozen !== null ? frozen : RECORD ? Math.min(DURATION, (performance.now() - recordStart) / 1000) : motionT;
+
+  function pickAtCss(x: number, y: number, slopPx: number): number {
+    if (!scene) return -1;
+    const p = toWorld(cam, x, y);
+    const bloom = frozen !== null ? 1e6 : bloomNow();
+    const seal = sealAt(bloom, frozen !== null ? 0 : SEAL_AFTER_BLOOM).alpha;
+    return pick(drawn, scene.landmarks, timeNow(), bloom, seal, p.x, p.y, (slopPx * cam.w) / fitCss());
+  }
+
+  function showCard(i: number, x: number, y: number, speak: boolean): void {
+    if (i < 0) {
+      card.hide();
+      if (hover !== -1) {
+        hover = -1;
+        redraw();
+      }
+      return;
+    }
+    const g = drawn[i];
+    const info = { char: charAt(g, timeNow()), part: g.part };
+    card.show(info, x, y, viewport.getBoundingClientRect());
+    if (speak) status.textContent = announcement(info);
+    if (hover !== i) {
+      hover = i;
+      redraw();
+    }
+  }
+
+  // ------------------------------------------------------------------ the hook
+  const hook: InkHook = {
+    ready: false,
+    seed,
+    glyphs: 0,
+    renderAt(t) {
+      frozen = t;
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
+      draw(performance.now());
+      return frameHash(gl);
+    },
+    play() {
+      frozen = null;
+      recordStart = performance.now();
+      frames.length = 0;
+      wake();
+    },
+    hash: () => frameHash(gl),
+    cam: () => ({ ...cam }),
+    setCam(c) {
+      anim = null;
+      setCam({ ...cam, ...c });
+      redraw();
+    },
+    sequenceCam: (t) => (seq ? seq.cam(t) : null),
+    info: () => ({
+      buffer: [canvas.width, canvas.height],
+      css: [stage.cssW, stage.cssH],
+      dpr: window.devicePixelRatio,
+      fit: fitCss(),
+      record: RECORD,
+      reel: REEL,
+      paused,
+      reduced: reduced.matches,
+      seed,
+      maxZoom: MAX_ZOOM,
+      renderer: gl.getParameter(gl.RENDERER),
+    }),
+    scene: () => scene,
+    drawn: () => drawn,
+    pickAt(x, y, slopPx = 4) {
+      const i = pickAtCss(x, y, slopPx);
+      return i < 0 ? null : { index: i, char: charAt(drawn[i], timeNow()), part: drawn[i].part };
+    },
+    toScreen: (wx, wy) => toScreen(cam, wx, wy),
+    frames,
+  };
+  window.__ink = hook;
+
+  // ------------------------------------------------------------------ input
+  if (RECORD) {
+    // No interface in record mode. R or Space starts the take again.
+    addEventListener('keydown', (e) => {
+      if (e.key === 'r' || e.key === 'R' || e.key === ' ') {
+        e.preventDefault();
+        hook.play();
+      }
+    });
+  } else {
+    const motionBtn = $('[data-action=motion]');
+    const setPaused = (p: boolean) => {
+      paused = p;
+      motionBtn.setAttribute('aria-pressed', String(p));
+      motionBtn.dataset.state = p ? 'paused' : 'playing';
+      lastNow = performance.now();
+      wake();
+    };
+    setPaused(paused);
+    reduced.addEventListener('change', () => {
+      if (reduced.matches) setPaused(true);
+      redraw();
+    });
+
+    const zoomStep = (factor: number) => {
+      const base = anim ? anim.to : cam;
+      animateTo(zoomAbout(base, factor, cam.x, cam.y), { x: cam.x, y: cam.y });
+    };
+    const panStep = (fx: number, fy: number) => {
+      const base = anim ? anim.to : cam;
+      const k = base.w / fitCss();
+      animateTo({ ...base, x: base.x + fx * stage.cssW * k, y: base.y + fy * stage.cssH * k });
+    };
+
+    attach(viewport, {
+      pan(dx, dy) {
+        anim = null;
+        card.hide();
+        setCam({ x: cam.x - (dx * cam.w) / fitCss(), y: cam.y - (dy * cam.w) / fitCss(), w: cam.w });
+        redraw();
+      },
+      zoom(factor, x, y, animated) {
+        card.hide();
+        const p = toWorld(cam, x, y);
+        if (animated) animateTo(zoomAbout(anim ? anim.to : cam, factor, p.x, p.y), p);
+        else {
+          anim = null;
+          setCam(zoomAbout(cam, factor, p.x, p.y));
+        }
+        redraw();
+      },
+      hover(x, y) {
+        showCard(pickAtCss(x, y, 3), x, y, false);
+      },
+      leave() {
+        showCard(-1, 0, 0, false);
+      },
+      tap(x, y, kind) {
+        showCard(pickAtCss(x, y, kind === 'touch' ? 14 : 4), x, y, true);
+      },
+      key(e) {
+        const step = e.shiftKey ? 0.4 : 0.12;
+        switch (e.key) {
+          case 'ArrowLeft':
+            panStep(-step, 0);
+            break;
+          case 'ArrowRight':
+            panStep(step, 0);
+            break;
+          case 'ArrowUp':
+            panStep(0, -step);
+            break;
+          case 'ArrowDown':
+            panStep(0, step);
+            break;
+          case '+':
+          case '=':
+            zoomStep(BUTTON_ZOOM);
+            break;
+          case '-':
+          case '_':
+            zoomStep(1 / BUTTON_ZOOM);
+            break;
+          case '0':
+            animateTo(FULL);
+            break;
+          case 'Enter':
+          case ' ': {
+            const cx = stage.cssW / 2;
+            const cy = stage.cssH / 2;
+            const i = pickAtCss(cx, cy, 24);
+            if (i < 0) status.textContent = 'No character at the centre. Zoom in or move, then try again.';
+            showCard(i, cx, cy, true);
+            return true;
+          }
+          case 'Escape':
+            if (!card.info) return false;
+            showCard(-1, 0, 0, false);
+            return true;
+          default:
+            return false;
+        }
+        card.hide();
+        redraw();
+        return true;
+      },
+      touched() {
+        lastNow = Math.max(lastNow, performance.now() - 16);
+      },
+    });
+
+    const regenerate = $('[data-action=regenerate]');
+    let busy = false;
+    async function newPainting(): Promise<void> {
+      if (busy) return;
+      busy = true;
+      regenerate.setAttribute('aria-disabled', 'true');
+      regenerate.dataset.busy = 'true';
+      status.textContent = 'Painting a new landscape…';
+      showCard(-1, 0, 0, false);
+      seed = randomSeed();
+      try {
+        const s = await compose(seed);
+        const url = new URL(location.href);
+        url.searchParams.set('seed', seed);
+        history.replaceState(null, '', url);
+        install(s);
+        hook.seed = seed;
+        hook.glyphs = drawn.length;
+        frozen = null;
+        anim = null;
+        setCam(FULL);
+        status.textContent = 'A new painting is ready.';
+      } catch {
+        status.textContent = 'The new painting didn’t finish. Try again.';
+      } finally {
+        busy = false;
+        regenerate.removeAttribute('aria-disabled');
+        delete regenerate.dataset.busy;
+        wake();
+      }
+    }
+
+    $('#dictionary').innerHTML = dictionaryHtml();
+    document.addEventListener('click', (e) => {
+      const btn = (e.target as Element).closest<HTMLElement>('[data-action]');
+      if (!btn) return;
+      switch (btn.dataset.action) {
+        case 'zoom-in':
+          zoomStep(BUTTON_ZOOM);
+          break;
+        case 'zoom-out':
+          zoomStep(1 / BUTTON_ZOOM);
+          break;
+        case 'reset':
+          animateTo(FULL);
+          break;
+        case 'motion':
+          setPaused(!paused);
+          break;
+        case 'regenerate':
+          void newPainting();
+          break;
+        case 'about':
+          $('#about-desc').innerHTML = desc.innerHTML;
+          about.showModal();
+          break;
+        case 'close-about':
+          about.close();
+          break;
+        default:
+          return;
+      }
+      redraw();
+    });
+    about.addEventListener('click', (e) => {
+      // A click on the backdrop lands on the dialog element itself.
+      if (e.target === about) about.close();
+    });
+  }
+
+  // ------------------------------------------------------------------ go
+  draw(performance.now());
+  install(await compose(seed));
+  hook.glyphs = drawn.length;
+  hook.seed = seed;
+  recordStart = performance.now();
+  lastNow = recordStart;
+  if (frozen !== null) draw(performance.now());
+  else wake();
+  hook.ready = true;
+  root.dataset.ready = 'true';
+}
+
+boot().catch((err: unknown) => {
+  console.error(err);
+  showFallback('Something went wrong while starting the painting. Reloading usually fixes it.');
+});
