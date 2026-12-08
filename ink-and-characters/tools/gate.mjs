@@ -35,7 +35,7 @@
 // GPU: ANGLE on Metal (macOS), never SwiftShader; each run prints the renderer.
 // Exits 1 if any assertion fails.
 
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -81,6 +81,7 @@ async function launch({ width, height, dpr = 1, mobile = false, touch = false, r
     ],
     { stdio: 'ignore' },
   );
+  const exited = new Promise((r) => proc.once('exit', r));
   let target;
   for (let i = 0; i < 80 && !target; i++) {
     try {
@@ -189,17 +190,45 @@ async function launch({ width, height, dpr = 1, mobile = false, touch = false, r
       // Chrome can drop the socket before it answers Browser.close, so don't wait long.
       await send('Browser.close', {}, 3000).catch(() => {});
       ws.close();
-      const exited = new Promise((r) => proc.once('exit', r));
       try {
         proc.kill();
       } catch {
         // Already gone.
       }
       await Promise.race([exited, sleep(5000)]);
-      rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      await reap(profile);
+      try {
+        rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      } catch (e) {
+        // Leftover temp files say nothing about the page, so they don't fail a check.
+        console.warn(`warn  left ${profile} behind (${e.code ?? e.message})`);
+      }
     },
   };
   return b;
+}
+
+// Chrome's helpers (the network service, the GPU process) can outlive the browser
+// process and keep writing into the profile, so wait for every process that names
+// this profile, and kill any still there after 5 s.
+async function reap(profile) {
+  for (let i = 0; i < 40; i++) {
+    const pids = execFileSync('ps', ['-A', '-ww', '-o', 'pid=,args='], { encoding: 'utf8' })
+      .split('\n')
+      .filter((line) => line.includes(profile))
+      .map((line) => Number.parseInt(line, 10));
+    if (!pids.length) return;
+    if (i >= 20) {
+      for (const pid of pids) {
+        try {
+          process.kill(pid, 'SIGKILL');
+        } catch {
+          // Already gone.
+        }
+      }
+    }
+    await sleep(250);
+  }
 }
 
 const key = (key, code, vk, text) => ({ key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, ...(text ? { text, unmodifiedText: text } : {}) });
