@@ -123,13 +123,13 @@ export function paintRiver(p: Painter, rng: Rng, r: River, owner: number, depth:
     if (q.d > 0.95 * half || p.world.ownerAt(x, y) !== owner) continue;
     const edge = q.d / half;
     const nearBoat = Math.exp(-(((x - boat[0]) / 0.07) ** 2 + ((y - boat[1]) / 0.025) ** 2));
-    if (!rng.chance(0.05 + 0.55 * edge ** 3 + 0.9 * nearBoat)) continue;
+    if (!rng.chance(0.015 + 0.5 * edge ** 4 + 0.9 * nearBoat)) continue;
     if (!seeds.tryAdd(x, y, 0.012 + 0.012 * q.s)) continue;
     const size = 0.0022 + 0.0012 * q.s;
-    const lines = 2 + rng.int(4);
+    const lines = 2 + rng.int(3);
     let ly = y - ((lines - 1) / 2) * 0.005;
     for (let j = 0; j < lines; j++) {
-      const lk = rng.range(0.012, 0.04) * (0.7 + 0.8 * q.s);
+      const lk = rng.range(0.015, 0.05) * (0.7 + 0.8 * q.s);
       const lx = x + rng.range(-1, 1) * lk * 0.25;
       const path: P[] = [];
       const ph = rng.range(0, 6.28);
@@ -144,6 +144,34 @@ export function paintRiver(p: Painter, rng: Rng, r: River, owner: number, depth:
       p.stroke(path, s, rng);
       ly += rng.range(0.0035, 0.0065) * (0.8 + 0.5 * q.s);
     }
+  }
+}
+
+/**
+ * Water at a bank's foot, after water(): a few long, thin level lines stacked loosely
+ * under the base and running past the bank's ends, so the land sits on the water.
+ */
+export function paintShore(
+  p: Painter, rng: Rng,
+  o: { x0: number; x1: number; y: number; depth: number; size: number; n: number; tone: number },
+): void {
+  const move = waterMotion(0.45);
+  const span = o.x1 - o.x0;
+  let yk = o.y;
+  for (let i = 0; i < o.n; i++) {
+    const cx = o.x0 + span * rng.range(0.2, 0.8);
+    const half = span * rng.range(0.15, 0.38) * (1 - 0.08 * i);
+    const ph = rng.range(0, 6.28);
+    const path: P[] = [];
+    for (let j = 0; j <= 24; j++) {
+      const x = cx - half + (2 * half * j) / 24;
+      path.push([x, yk + Math.sin(x * 120 + ph) * o.size * 0.35 * (p.noise.noise(x * 25, ph) + 0.3)]);
+    }
+    p.stroke(path, {
+      element: 'river', part: 'river', depth: o.depth, size: o.size, tone: o.tone * rng.range(0.7, 1.1), chars: () => '江',
+      follow: 1, jitter: 3, noi: 0.7, dry: 0.3, pressMin: 0.75, motion: move,
+    }, rng);
+    yk += rng.range(0.0025, 0.0055);
   }
 }
 

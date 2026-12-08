@@ -89,6 +89,7 @@ export function mountain(vn: ValueNoise, rng: Rng, o: MountOpts): Mount {
 export function flatMount(vn: ValueNoise, rng: Rng, o: MountOpts & { plateau?: number }): Mount & { flat: P[] } {
   const nl = o.layers ?? 5;
   const reso = o.reso ?? 50;
+  const a = o.apex ?? 0;
   const layers: P[][] = [];
   const flat: P[] = [];
   let hoff = 0;
@@ -98,7 +99,8 @@ export function flatMount(vn: ValueNoise, rng: Rng, o: MountOpts & { plateau?: n
     const row: P[] = [];
     for (let i = 0; i <= reso; i++) {
       const u = i / reso - 0.5;
-      const y = (Math.cos(2 * Math.PI * u) + 1) * 0.5 * (vn.noise(u * Math.PI * (o.freq ?? 1) + 10, j * 0.1, o.seed) / 0.468);
+      const v = u < a ? ((u - a) / (0.5 + a)) * 0.5 : ((u - a) / (0.5 - a)) * 0.5;
+      const y = (Math.cos(2 * Math.PI * v) + 1) * 0.5 * (vn.noise(u * Math.PI * (o.freq ?? 1) + 10, j * 0.1, o.seed) / 0.468);
       let h = y * o.hei * p;
       const cap = (o.plateau ?? Infinity) * o.hei;
       if (h > cap) {
@@ -251,7 +253,7 @@ export interface MountStyle {
   tex: TexOpts & { size: number; tone: [number, number] };
   foot?: { size: number; tone: number; scale: number };
   /** Ink wash laid along this share of the texture strokes, heavier on the shadowed right. */
-  shade?: { share: number; amount: number; radius: number };
+  shade?: { share: number; amount: number; radius: number; maxLayer?: number };
   keep?: (x: number, y: number) => number;
   blur?: number;
 }
@@ -272,8 +274,8 @@ export function paintMount(p: Painter, rng: Rng, m: Mount, form: Form, st: Mount
   for (const t of strokes) {
     const tone = rng.range(st.tex.tone[0], st.tex.tone[1]);
     p.stroke(t.path, { ...base, size: st.tex.size, tone, owner: form.id, dry: 0.15 }, rng);
-    if (st.shade && rng.chance(st.shade.share * (t.mid > 0.5 ? 1.5 : 0.6))) {
-      p.wash(t.path, Ch.Ink, st.shade.amount * rng.range(0.6, 1.2), st.shade.radius, st.depth);
+    if (st.shade && t.layer <= (st.shade.maxLayer ?? Infinity) && rng.chance(st.shade.share * (t.mid > 0.5 ? 1.5 : 0.6))) {
+      p.wash(t.path, Ch.Ink, st.shade.amount * rng.range(0.6, 1.2), st.shade.radius, st.depth, form.id);
     }
   }
 }

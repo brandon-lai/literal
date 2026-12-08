@@ -122,7 +122,6 @@ export class Painter {
     let placed = 0;
     let k = 1;
     let d = s.size * spacing * rng.next() * 0.5;
-    let row = 0;
     while (d <= L) {
       while (k < n - 1 && cum[k] < d) k++;
       const seg = cum[k] - cum[k - 1] || 1e-12;
@@ -150,12 +149,12 @@ export class Painter {
         const rows = s.width ? Math.max(1, Math.round((s.width * press) / (0.8 * s.size))) : 1;
         for (let r = 0; r < rows; r++) {
           const off = (r - (rows - 1) / 2) * 0.8 * s.size + rng.range(-0.1, 0.1) * s.size;
-          const along = rows > 1 && (r + row) % 2 ? 0.4 * spacing * size : 0;
+          // Rows slip against each other at random, so no lattice forms between them.
+          const along = rows > 1 ? rng.range(-0.45, 0.45) * spacing * size : 0;
           const px = x + tx * along - ty * off;
           const py = y + ty * along + tx * off;
           if (this.put(s, rng, px, py, size * (rows > 1 ? rng.range(0.9, 1.04) : 1), tone, rot)) placed++;
         }
-        row++;
       }
       d += size * spacing * rng.range(0.92, 1.1);
     }
@@ -163,7 +162,7 @@ export class Painter {
   }
 
   /** A soft wash along a path, stopping at nearer forms. */
-  wash(path: readonly P[], ch: Ch, amount: number, radius: number, depth: number, taper: (t: number) => number = (t) => Math.sin(Math.PI * t)): void {
+  wash(path: readonly P[], ch: Ch, amount: number, radius: number, depth: number, owner?: number, taper: (t: number) => number = (t) => Math.sin(Math.PI * t)): void {
     const L = pathLength(path);
     if (L <= 0) return;
     const step = radius * 0.7;
@@ -177,7 +176,7 @@ export class Painter {
       const f = clamp((d - cum[k - 1]) / seg);
       const x = path[k - 1][0] + (path[k][0] - path[k - 1][0]) * f;
       const y = path[k - 1][1] + (path[k][1] - path[k - 1][1]) * f;
-      this.world.dab(ch, x, y, radius, amount * taper(d / L), depth);
+      this.world.dab(ch, x, y, radius, amount * taper(d / L), depth, owner);
       d += step;
     }
   }

@@ -41,6 +41,11 @@ export interface Fill {
   inkAt?: (x: number, y: number) => number;
   /** Share of the wash that survives the mist at a point, 1 for all of it. */
   keep?: (x: number, y: number) => number;
+  /**
+   * Where on the gradient the wash starts thinning toward the base (0 at `top`, 1 at
+   * `bottom`), so a bank's foot dissolves into the water instead of ending on a line.
+   */
+  foot?: number;
 }
 
 export interface Form {
@@ -131,8 +136,11 @@ export class World {
     return false;
   }
 
-  /** Lay a soft round dab of wash, stopping where a nearer form covers the paper. */
-  dab(ch: Ch, x: number, y: number, radius: number, amount: number, depth: number): void {
+  /**
+   * Lay a soft round dab of wash, stopping where a nearer form covers the paper and,
+   * given an owner, wherever that form doesn't reach.
+   */
+  dab(ch: Ch, x: number, y: number, radius: number, amount: number, depth: number, owner?: number): void {
     const s = WASH_W;
     const cx = x * s - 0.5;
     const cy = y * s - 0.5;
@@ -148,7 +156,8 @@ export class World {
       for (let i = i0; i <= i1; i++) {
         const d2 = (i - cx) ** 2 + (j - cy) ** 2;
         if (d2 > 4 * rt * rt) continue;
-        if (this.depths[this.owner[(2 * j + 1) * OWNER_W + 2 * i + 1]] > lim) continue;
+        const o = this.owner[(2 * j + 1) * OWNER_W + 2 * i + 1];
+        if (this.depths[o] > lim || (owner !== undefined && o !== owner)) continue;
         this.acc[(j * WASH_W + i) * 4 + ch] += amount * Math.exp(-d2 * inv);
       }
     }
@@ -205,7 +214,8 @@ export class World {
           const keep = f.keep ? f.keep(x, y) : 1;
           if (keep <= 0) continue;
           const m = mottleAt(x, y);
-          const w = share * keep;
+          const thin = f.foot === undefined ? 1 : 1 - smoothstep(f.foot, 1, t + 0.25 * (m - 0.55) * (1 - f.foot));
+          const w = share * keep * thin;
           chan[0] += w * ((f.ink ?? 0) * m + (f.inkAt ? f.inkAt(x, y) : 0));
           chan[1] += w * (f.rock ?? 0) * (1 - smoothstep(0.45, 0.95, t)) * m;
           chan[2] += w * (f.earth ?? 0) * smoothstep(0.3, 0.85, t) * (0.6 + 0.4 * m);

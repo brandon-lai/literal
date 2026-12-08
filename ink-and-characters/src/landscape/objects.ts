@@ -172,11 +172,18 @@ export function paintMoon(p: Painter, rng: Rng, x: number, y: number, r: number)
     element: 'moon', part: 'moon', depth: 0.02, size: 0.0026, tone: 0.34, chars: () => '月',
     taper: flat, noi: 0.7, dry: 0.25, pressMin: 0.8, blur: 0.4,
   }, rng);
-  for (let i = 0; i < 48; i++) {
-    const a = (i / 48) * Math.PI * 2;
-    const d = r * rng.range(1.25, 1.6);
-    p.world.dab(Ch.Cool, x + Math.cos(a) * d, y + Math.sin(a) * d, r * 0.35, 0.05, 0.02);
-    p.world.dab(Ch.Ink, x + Math.cos(a) * d, y + Math.sin(a) * d, r * 0.35, 0.02, 0.02);
+  // 烘雲托月: the sky around the moon takes a faint wash and the moon keeps its paper.
+  // Rings of small dabs, palest outside, leave a soft glow with no edge of its own.
+  for (let k = 0; k < 5; k++) {
+    const d0 = r * (1.18 + 0.32 * k);
+    const n = Math.round(28 + 8 * k);
+    const amount = 0.006 * (1 - k / 5.5);
+    for (let i = 0; i < n; i++) {
+      const a = ((i + rng.next()) / n) * Math.PI * 2;
+      const d = d0 + rng.range(-0.06, 0.06) * r;
+      p.world.dab(Ch.Cool, x + Math.cos(a) * d, y + Math.sin(a) * d, r * 0.3, amount, 0.02);
+      p.world.dab(Ch.Ink, x + Math.cos(a) * d, y + Math.sin(a) * d, r * 0.3, amount * 0.35, 0.02);
+    }
   }
 }
 
