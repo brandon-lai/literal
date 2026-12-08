@@ -150,7 +150,7 @@ function twig(rng: Rng, at: P, dep: number, o: { wid: number; ang: number; sca: 
 
 /** A big twisted pine, after tree04. `hei` is the trunk's length; `lean` tilts it from vertical. */
 export function growPine(vn: ValueNoise, rng: Rng, root: P, hei: number, depth: number, lean = 0): Pine {
-  const wid = hei * 0.022;
+  const wid = hei * 0.028;
   const n0 = rng.next() * 100;
   const trunk = limb(vn, rng, root, hei, wid, -Math.PI / 2 + lean, n0, 0.7);
   const pine: Pine = { depth, hei, trunk, limbs: [], twigs: [], tufts: [], ids: [] };
@@ -216,15 +216,19 @@ export function paintPine(p: Painter, rng: Rng, pine: Pine, st: TreeStyle): void
   const base: Stroke = { element: 'pine', part: st.part, depth: pine.depth, size: st.size, tone: st.tone, chars: needles, keep: st.keep, blur: st.blur };
   // Each tuft is a fan of needles, single lines of characters spreading from where it
   // leaves the twig, the middle ones longest; fans overlap into the dark mass.
-  for (const t of pine.tufts) {
+  // A twig's five tufts make one clump and take one tone, dark clumps over pale ones,
+  // so the crown reads as clumps rather than one even grey.
+  const clumps: number[] = [];
+  pine.tufts.forEach((t, ti) => {
+    const ci = Math.floor(ti / 5);
+    clumps[ci] ??= rng.chance(0.45) ? rng.range(0.85, 1) : rng.range(0.42, 0.62);
     const c = Math.cos(t.ang);
     const s = Math.sin(t.ang);
     const ox = t.x - c * t.len * 0.45;
     const oy = t.y - s * t.len * 0.45;
-    const n = 5 + rng.int(4);
+    const n = 4 + rng.int(4);
     const spread = rng.range(1.5, 2.3);
-    // Fans further back in the mass are paler, so the layers read.
-    const tone = clamp(st.tone * (0.85 + 0.3 * t.dark)) * rng.range(0.55, 1);
+    const tone = clamp(st.tone * (0.85 + 0.3 * t.dark)) * clumps[ci] * rng.range(0.9, 1.05);
     for (let k = 0; k < n; k++) {
       const v = k / (n - 1) - 0.5;
       const a = t.ang + spread * v + rng.range(-0.07, 0.07);
@@ -235,7 +239,7 @@ export function paintPine(p: Painter, rng: Rng, pine: Pine, st: TreeStyle): void
         taper: (u) => 1 - 0.45 * u, jitter: 3,
       }, rng);
     }
-  }
+  });
   for (const tw of pine.twigs) {
     p.stroke(tw, { ...base, size: st.size * 0.8, tone: st.tone * 0.8, chars: wood, taper: (t) => Math.cos((t * Math.PI) / 2), pressMin: 0.75 }, rng);
   }
@@ -259,7 +263,7 @@ export function paintPine(p: Painter, rng: Rng, pine: Pine, st: TreeStyle): void
     // Bark, after barkify: scales, short arcs across the trunk, and a few dark knots.
     const n = l.spine.length;
     for (let i = 2; i < n - 1; i++) for (let rep = 0; rep < 2; rep++) {
-      if (!rng.chance(li === 0 ? 0.75 : 0.35)) continue;
+      if (!rng.chance(li === 0 ? 0.9 : 0.35)) continue;
       const q = rng.range(0.25, 0.75);
       const half = rng.range(0.25, 0.4);
       const sag = (l.half[i] * rng.range(0.3, 0.6)) / Math.max(1e-9, Math.hypot(l.right[i][0] - l.left[i][0], l.right[i][1] - l.left[i][1]));
@@ -277,7 +281,7 @@ export function paintPine(p: Painter, rng: Rng, pine: Pine, st: TreeStyle): void
       }
       const knot = rng.chance(0.15);
       p.stroke(path, {
-        ...base, size: st.size * 0.8, chars: wood, tone: st.tone * (knot ? 0.9 : rng.range(0.4, 0.6)),
+        ...base, size: st.size * 0.8, chars: wood, tone: st.tone * (knot ? 0.9 : rng.range(0.5, 0.72)),
         width: knot ? st.size * 1.4 : undefined, pressMin: 0.7, taper: (t) => Math.sin(Math.PI * t) ** 0.5,
       }, rng);
     }

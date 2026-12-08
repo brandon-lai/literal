@@ -205,6 +205,55 @@ export class World {
     }
   }
 
+  /**
+   * Chamfer distance, in wash texels and within the same form, from each texel to that
+   * form's own silhouette: where it meets paper or a farther form. A nearer form's
+   * outline crossing it doesn't count, so a wash never pulls back from what hides it.
+   */
+  private edgeDistance(): Float32Array {
+    const W = WASH_W;
+    const id = new Uint16Array(W * WASH_H);
+    for (let j = 0; j < WASH_H; j++) for (let i = 0; i < W; i++) id[j * W + i] = this.owner[(2 * j + 1) * OWNER_W + 2 * i + 1];
+    const d = new Float32Array(W * WASH_H).fill(1e9);
+    const dep = this.depths;
+    const behind = (v: number, n: number) => n !== v && dep[n] < dep[v];
+    for (let j = 0; j < WASH_H; j++) {
+      for (let i = 0; i < W; i++) {
+        const k = j * W + i;
+        const v = id[k];
+        if (!v) continue;
+        if ((i > 0 && behind(v, id[k - 1])) || (i < W - 1 && behind(v, id[k + 1])) || (j > 0 && behind(v, id[k - W])) || (j < WASH_H - 1 && behind(v, id[k + W]))) d[k] = 0;
+      }
+    }
+    const R2 = Math.SQRT2;
+    const relax = (k: number, n: number, step: number) => {
+      if (id[n] === id[k] && d[n] + step < d[k]) d[k] = d[n] + step;
+    };
+    for (let j = 0; j < WASH_H; j++) {
+      for (let i = 0; i < W; i++) {
+        const k = j * W + i;
+        if (i > 0) relax(k, k - 1, 1);
+        if (j > 0) {
+          relax(k, k - W, 1);
+          if (i > 0) relax(k, k - W - 1, R2);
+          if (i < W - 1) relax(k, k - W + 1, R2);
+        }
+      }
+    }
+    for (let j = WASH_H - 1; j >= 0; j--) {
+      for (let i = W - 1; i >= 0; i--) {
+        const k = j * W + i;
+        if (i < W - 1) relax(k, k + 1, 1);
+        if (j < WASH_H - 1) {
+          relax(k, k + W, 1);
+          if (i < W - 1) relax(k, k + W + 1, R2);
+          if (i > 0) relax(k, k + W - 1, R2);
+        }
+      }
+    }
+    return d;
+  }
+
   /** The finished wash and depth textures. */
   bake(noise: ValueNoise): Baked {
     // Pigment never lies evenly: a slow mottle, sampled on a coarse grid and interpolated.
@@ -234,8 +283,15 @@ export class World {
     const ids = [0, 0, 0, 0];
     const unders = [0, 0, 0, 0];
     const chan = [0, 0, 0, 0];
+    // A loose brush leaves the colour short of the outline here and reaching it there.
+    const edge = this.edgeDistance();
+    const loose = (x: number, y: number, d: number) => {
+      if (d > 5) return 1;
+      const gap = -1.5 + 4 * smoothstep(0.4, 0.56, noise.noise(x * 14, y * 14, 23.1));
+      return smoothstep(gap - 1.2, gap + 1.2, d);
+    };
     /** Add a form's wash at a point with weight w, returning how much of it the mist kept. */
-    const lay = (id: number, w: number, x: number, y: number): number => {
+    const lay = (id: number, w: number, x: number, y: number, inset = 1): number => {
       const f = this.forms[id - 1].fill;
       if (!f) return 1;
       const keep = f.keep ? f.keep(x, y) : 1;
@@ -245,8 +301,8 @@ export class World {
       const thin = f.foot === undefined ? 1 : 1 - smoothstep(f.foot, 1, t + 0.25 * (m - 0.55) * (1 - f.foot));
       const v = w * keep * thin;
       chan[0] += v * ((f.ink ?? 0) * m + (f.inkAt ? f.inkAt(x, y) : 0));
-      chan[1] += v * (f.rock ?? 0) * (1 - smoothstep(0.45, 0.95, t)) * m;
-      chan[2] += v * (f.earth ?? 0) * smoothstep(0.3, 0.85, t) * (0.6 + 0.4 * m);
+      chan[1] += v * inset * (f.rock ?? 0) * (1 - smoothstep(0.45, 0.95, t)) * m;
+      chan[2] += v * inset * (f.earth ?? 0) * smoothstep(0.3, 0.85, t) * (0.6 + 0.4 * m);
       chan[3] += v * (f.cool ?? 0) * m;
       return keep;
     };
@@ -261,6 +317,7 @@ export class World {
           unders[k] = this.under[at[k]];
         }
         chan[0] = chan[1] = chan[2] = chan[3] = 0;
+        const inset = loose(x, y, edge[j * WASH_W + i]);
         // How much of the paper here the mist has left to the forms, for the brush washes.
         let veil = 0;
         for (let k = 0; k < 4; k++) {
@@ -277,7 +334,7 @@ export class World {
           // A form going into mist thins like paper going white, and a form close behind
           // it shows through as much as it has thinned, so the nearer one's outline
           // doesn't cut across it. Distant ranges stay hidden behind the mist.
-          const keep = lay(id, share, x, y);
+          const keep = lay(id, share, x, y, inset);
           veil += share * keep;
           const u = unders[k];
           if (keep < 1 && u && this.depths[id] - this.depths[u] < 0.12) lay(u, share * (1 - keep), x, y);

@@ -287,7 +287,7 @@ function layout(world: World, vn: ValueNoise, r: Rng): Layout {
     if (y < fallTop - 0.012 || y > 0.92) return 1;
     const h = fallHalf(y);
     const k = smoothstep(fallTop - 0.012, fallTop + 0.004, y);
-    return 1 - k * (1 - smoothstep(h * 0.8, h * 2.6 + 0.004, Math.abs(x - fallX(y))));
+    return 1 - k * (1 - smoothstep(h * 0.95, h * 1.3 + 0.0012, Math.abs(x - fallX(y))));
   });
 
   const shL = mountain(vn, r, {
@@ -323,16 +323,19 @@ function layout(world: World, vn: ValueNoise, r: Rng): Layout {
     const specs = Array.from({ length: n }, (_, j) => place(j));
     const ranks = specs.map((s, j) => ({ s, j })).sort((p, q) => p.s.top - q.s.top);
     return ranks.map(({ s }, rank) => {
+      // Each range its own wet pass: some rounder, some paler, each pulled out at its own rate.
       const m = mountain(vn, r, {
-        cx: s.cx, base, wid: s.wid, hei: base - s.top, seed: seed(), layers: 3, reso: 60, pow: 1, amp: 0.8,
+        cx: s.cx, base, wid: s.wid, hei: base - s.top, seed: seed(), layers: 3, reso: 60, pow: r.range(0.7, 1.2), amp: r.range(0.4, 0.8),
         apex: r.range(-0.3, 0.3), skirt: 0.02,
       });
       const L = m.layers[0];
+      const own = ink * r.range(0.6, 1.3);
+      const fall = r.range(0.025, 0.065);
       return hill(world, 'far', m, depth + 0.004 * rank, sunk(vn, m, fade, 0.05), {
-        top: s.top, bottom: base, cool: 0.12,
+        top: s.top, bottom: base, cool: 0.12 * r.range(0.7, 1.3),
         inkAt: (x, y) => {
           const ry = ridgeAt(L, x);
-          return ry === ry ? ink * (0.3 + 0.7 * Math.exp(-(y - ry) / 0.04)) : 0;
+          return ry === ry ? own * (0.3 + 0.7 * Math.exp(-(y - ry) / fall)) : 0;
         },
       });
     });
@@ -530,7 +533,10 @@ function vegetate(p: Painter, r: Rng, h: Hill, o: { rim: number; top: number; sc
     const [x, y] = outer[j];
     const ns = vn.noise((j * 0.1 * 50) / reso, o.salt);
     if (ns ** 3 >= o.rim || (m.base - y) / m.hei <= 0.2 || !ok(x, y)) continue;
-    treeCluster(p, r, x, y - 0.005 * o.scale, o.scale, 2, o.style);
+    // Uneven, with gaps, so the ridge isn't fringed with copies of one tree.
+    if (r.chance(0.35)) continue;
+    const sc = o.scale * r.range(0.55, 1.25);
+    treeCluster(p, r, x + r.range(-0.004, 0.004), y - 0.005 * sc, sc, 1 + r.int(3), o.style);
   }
   for (let i = 1; i < Math.min(m.layers.length, 6); i++) {
     for (let j = 0; j <= reso; j += 2) {
@@ -559,8 +565,9 @@ function groves(p: Painter, r: Rng, h: Hill, o: { n: number; hei: [number, numbe
 }
 
 /** Far ranges in the boneless manner: no outline, pale characters massed under the ridge. */
-function paintFar(p: Painter, r: Rng, h: Hill, size: number, tone: number, salt: number): void {
+function paintFar(p: Painter, r: Rng, h: Hill, size: number, tone0: number, salt: number): void {
   const outer = h.m.layers[0];
+  const tone = tone0 * r.range(0.75, 1.2);
   const vn = p.noise;
   const b = bounds(outer);
   p.scatter(
@@ -573,11 +580,12 @@ function paintFar(p: Painter, r: Rng, h: Hill, size: number, tone: number, salt:
     (x, y) => {
       const ry = ridgeAt(outer, x);
       if (!(y >= ry)) return 0;
-      const band = 0.25 + 0.85 * Math.exp(-(y - ry) / 0.035);
+      // Close-set under the ridge and gone a little below it, so the body is wash, not grain.
+      const band = Math.exp(-(y - ry) / 0.032);
       return band * (0.55 + 1.1 * (vn.noise(x * 18 + salt, y * 18) - 0.47));
     },
     1.6,
-    (_x, _y, d) => tone * (0.45 + 0.55 * Math.min(1, d)),
+    (_x, _y, d) => tone * (0.2 + 0.8 * Math.min(1, d / 0.6)),
   );
 }
 
@@ -606,7 +614,7 @@ function paint(p: Painter, L: Layout, rng: (label: string) => Rng, fallBottom: n
         element: 'cliff', part: 'foreground-rock', depth: h.depth, chars: chooser('cliff', 0.55),
         line: { size: 0.0036, tone: 0.95, width: 0.008 },
         tex: { n: 18, len: 0.2, dis: flanks(0.1, 0.38), size: 0.0032, tone: [0.55, 1] },
-        shade: { share: 0.5, amount: 0.05, radius: 0.008 },
+        shade: { share: 0.5, amount: 0.03, radius: 0.0055 },
         moss: 6,
       });
     }
@@ -618,7 +626,7 @@ function paint(p: Painter, L: Layout, rng: (label: string) => Rng, fallBottom: n
         element: 'cliff', part: 'bank', depth: h.depth, chars: chooser('cliff', 0.5),
         line: { size: 0.0028, tone: 0.92, width: 0.0052 },
         tex: { n: 5, len: 0.2, dis: flanks(0.1, 0.38), size: 0.0026, tone: [0.5, 0.95] },
-        shade: { share: 0.5, amount: 0.04, radius: 0.005 },
+        shade: { share: 0.5, amount: 0.03, radius: 0.0045 },
         moss: 2,
       });
     }
@@ -738,8 +746,25 @@ function paint(p: Painter, L: Layout, rng: (label: string) => Rng, fallBottom: n
       for (let q = 0; q < m; q++) {
         const hei = r.range(0.026, 0.044);
         const ty = yb + r.range(-0.004, 0.006);
-        const keep = (_x: number, y: number) => 1 - smoothstep(ty - 0.7 * hei, ty - 0.15 * hei, y);
+        const keep = (_x: number, y: number) => 1 - 0.7 * smoothstep(ty - 0.7 * hei, ty - 0.1 * hei, y);
         groveTree(p, r, x + r.range(-0.025, 0.025), ty, hei, { part: 'grove', depth: D.mist1 - 0.03, size: 0.0024, tone, keep });
+      }
+      // The slope they stand on, a dry line or two that the mist takes at both ends.
+      const half = r.range(0.04, 0.07);
+      const lean = r.range(-0.15, 0.15);
+      for (let q = 0; q < 1 + r.int(2); q++) {
+        const y0 = yb + 0.007 + q * r.range(0.004, 0.007);
+        const path: P[] = [];
+        for (let i = 0; i <= 20; i++) {
+          const u = i / 20;
+          const sx = x - half * (1 - 0.25 * q) + 2 * half * (1 - 0.25 * q) * u;
+          path.push([sx, y0 - 0.006 * Math.sin(Math.PI * u) ** 1.5 + lean * (sx - x) * 0.2]);
+        }
+        p.stroke(path, {
+          element: 'cliff', part: 'bank', depth: D.mist1 - 0.03, size: 0.0022, tone: tone * r.range(0.6, 0.85),
+          chars: chooser('cliff', 0.5), dry: 0.25, noi: 0.5, wave: 20, pressMin: 0.5,
+          taper: (u) => Math.sin(Math.PI * u) ** 0.8,
+        }, r);
       }
     }
   }

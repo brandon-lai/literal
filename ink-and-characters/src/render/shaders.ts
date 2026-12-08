@@ -381,7 +381,7 @@ void main() {
   vec4 a = texture(uWash, uv) * uK;
   float depth = texture(uOcc, uv).r;
   a *= smoothstep(0.6 + 1.8 * depth, 1.4 + 1.8 * depth, uBloom);
-  a *= 1.0 + octave(w, 0.006, 0.3, 51u) + octave(w, 0.0019, 0.3, 52u);
+  a *= 1.0 + octave(w, 0.006, 0.26, 51u) + octave(w, 0.0019, 0.12, 52u);
   a = clamp(a, 0.0, 1.0);
   vec3 rock = mix(uRockHighF, uRockF, smoothstep(0.3, 0.95, w.y));
   vec3 f = mix(vec3(1.0), uInkF, a.r);

@@ -108,6 +108,24 @@ export function waterMotion(shimmer: number) {
   };
 }
 
+/** A level water line that rises and falls gently, more in the middle than at its ends. */
+function ripple(x0: number, x1: number, y: number, amp: number, rng: Rng): P[] {
+  const lam = rng.range(0.045, 0.075);
+  const ph = rng.range(0, 6.28);
+  const ph2 = rng.range(0, 6.28);
+  const tilt = rng.range(-0.012, 0.012);
+  const n = Math.max(12, Math.round((x1 - x0) / 0.004));
+  const path: P[] = [];
+  for (let i = 0; i <= n; i++) {
+    const u = i / n;
+    const x = x0 + (x1 - x0) * u;
+    const env = 0.55 + 0.45 * Math.sin(Math.PI * u);
+    const wv = Math.sin((2 * Math.PI * (x - x0)) / lam + ph) + 0.3 * Math.sin((4.7 * Math.PI * (x - x0)) / lam + ph2);
+    path.push([x, y + amp * env * wv + tilt * (x - x0)]);
+  }
+  return path;
+}
+
 /**
  * Water lines, after water(): bundles of long level strokes, a few close together,
  * thickest near the banks and around the boat, with open water between.
@@ -134,17 +152,13 @@ export function paintRiver(p: Painter, rng: Rng, r: River, owner: number, depth:
       // Each line a little shorter than the one above and set off from it, as a bundle.
       const lk = rng.range(0.05, 0.12) * (0.7 + 0.6 * q.s) * (1 - 0.15 * j);
       const lx = x + rng.range(-1, 1) * lk * 0.3;
-      const path: P[] = [];
-      const ph = rng.range(0, 6.28);
-      const ph2 = rng.range(0, 6.28);
-      for (let i = 0; i <= 40; i++) {
-        const u = i / 40;
-        path.push([lx - lk + 2 * lk * u, ly + (Math.sin(u * 5 + ph) * 0.6 + Math.sin(u * 13 + ph2) * 0.25) * size]);
-      }
-      // One unbroken line that swells and thins in long waves and lifts off at both ends.
+      const path = ripple(lx - lk, lx + lk, ly, size * rng.range(1, 1.8), rng);
+      // One unbroken line that swells and thins in long waves and lifts off at both ends;
+      // the first of a bundle is sometimes a heavier one.
       const s: Stroke = {
         element: 'river', part: 'river', depth, size, tone: rng.range(0.34, 0.55) * (0.75 + 0.35 * edge), chars: () => '江',
-        owner, follow: 1, jitter: 3, noi: 0.6, wave: 40, pressMin: 0.5, motion: move,
+        owner, follow: 1, jitter: 3, noi: 0.6, wave: 40, pressMin: 0.5, motion: move, pack: 0.7,
+        width: j === 0 && rng.chance(0.5) ? size : undefined,
         taper: (t) => Math.min(1, 5 * t, 3 * (1 - t)),
       };
       p.stroke(path, s, rng);
@@ -167,15 +181,10 @@ export function paintShore(
   for (let i = 0; i < o.n; i++) {
     const cx = o.x0 + span * rng.range(0.2, 0.8);
     const half = span * rng.range(0.15, 0.38) * (1 - 0.08 * i);
-    const ph = rng.range(0, 6.28);
-    const path: P[] = [];
-    for (let j = 0; j <= 24; j++) {
-      const x = cx - half + (2 * half * j) / 24;
-      path.push([x, yk + Math.sin(x * 120 + ph) * o.size * 0.35 * (p.noise.noise(x * 25, ph) + 0.3)]);
-    }
+    const path = ripple(cx - half, cx + half, yk, o.size * rng.range(0.8, 1.5), rng);
     p.stroke(path, {
       element: 'river', part: 'river', depth: o.depth, size: o.size, tone: o.tone * rng.range(0.7, 1.1), chars: () => '江',
-      follow: 1, jitter: 3, noi: 0.6, wave: 30, pressMin: 0.55, motion: move,
+      follow: 1, jitter: 3, noi: 0.6, wave: 30, pressMin: 0.55, motion: move, pack: 0.7,
       taper: (t) => Math.min(1, 5 * t, 3 * (1 - t)),
     }, rng);
     yk += rng.range(0.0025, 0.0055);
