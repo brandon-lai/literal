@@ -25,8 +25,8 @@ interface Limb {
   half: number[];
 }
 
-/** Catmull-Rom through the joints, so a limb bends rather than kinks. */
-function through(t: P[], det: number): P[] {
+/** Catmull-Rom through the joints, so a trunk bends; `kink` pulls it toward the straight segments, for a limb's elbows. */
+function through(t: P[], det: number, kink = 0): P[] {
   const g = t.length - 1;
   const at = (k: number): P => {
     if (k < 0) return [2 * t[0][0] - t[1][0], 2 * t[0][1] - t[1][1]];
@@ -42,7 +42,9 @@ function through(t: P[], det: number): P[] {
     const u3 = u2 * u;
     const f = (a: number, b: number, c: number, d: number) =>
       0.5 * (2 * b + (-a + c) * u + (2 * a - 5 * b + 4 * c - d) * u2 + (-a + 3 * b - 3 * c + d) * u3);
-    out.push([f(p0[0], p1[0], p2[0], p3[0]), f(p0[1], p1[1], p2[1], p3[1])]);
+    const lx = p1[0] + (p2[0] - p1[0]) * u;
+    const ly = p1[1] + (p2[1] - p1[1]) * u;
+    out.push([f(p0[0], p1[0], p2[0], p3[0]) * (1 - kink) + lx * kink, f(p0[1], p1[1], p2[1], p3[1]) * (1 - kink) + ly * kink]);
   }
   return out;
 }
@@ -51,8 +53,8 @@ function through(t: P[], det: number): P[] {
  * A bent limb, after branch(): three segments, each turning by up to `ben`, tapering to
  * half width, drawn as a curve through the joints. `flare` widens the foot (a trunk's).
  */
-function limb(vn: ValueNoise, rng: Rng, root: P, hei: number, wid: number, ang: number, n0: number, flare = 0): Limb {
-  const ben = Math.PI * 0.2;
+function limb(vn: ValueNoise, rng: Rng, root: P, hei: number, wid: number, ang: number, n0: number, flare = 0, kink = 0): Limb {
+  const ben = Math.PI * (0.2 + 0.1 * kink);
   const g = 3;
   const t: [number, number][] = [[0, 0]];
   let a0 = 0;
@@ -77,7 +79,7 @@ function limb(vn: ValueNoise, rng: Rng, root: P, hei: number, wid: number, ang: 
   const left: P[] = [];
   const right: P[] = [];
   const half: number[] = [];
-  for (const [x, y] of through(t, det)) spine.push([root[0] + x, root[1] + y]);
+  for (const [x, y] of through(t, det, kink)) spine.push([root[0] + x, root[1] + y]);
   for (let i = 0; i <= tl; i++) {
     const q0 = spine[Math.max(0, i - 1)];
     const q1 = spine[Math.min(tl, i + 1)];
@@ -161,7 +163,7 @@ export function growPine(vn: ValueNoise, rng: Rng, root: P, hei: number, depth: 
     const tip = i === Math.floor(n / 2) - 1;
     if (!((i >= n * 0.3 && i <= n * 0.7 && rng.chance(0.1)) || tip)) continue;
     const ba = Math.PI * 0.2 - Math.PI * 1.4 * (i > n / 2 ? 1 : 0);
-    const b = limb(vn, rng, outline[i], hei * (rng.next() + 1) * 0.3, wid * 0.5, ba, n0 + i);
+    const b = limb(vn, rng, outline[i], hei * (0.55 * rng.next() + 0.65) * 0.3, wid * 0.6, ba, n0 + i, 0.35, 0.7);
     pine.limbs.push(b);
     const ang = ba > -Math.PI / 2 ? ba : ba + Math.PI;
     const dir = ba > -Math.PI / 2 ? 1 : -1;

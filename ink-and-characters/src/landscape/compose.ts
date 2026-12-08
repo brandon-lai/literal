@@ -567,7 +567,7 @@ function groves(p: Painter, r: Rng, h: Hill, o: { n: number; hei: [number, numbe
 /** Far ranges in the boneless manner: no outline, pale characters massed under the ridge. */
 function paintFar(p: Painter, r: Rng, h: Hill, size: number, tone0: number, salt: number): void {
   const outer = h.m.layers[0];
-  const tone = tone0 * r.range(0.75, 1.2);
+  const tone = 0.75 * tone0 * r.range(0.75, 1.2);
   const vn = p.noise;
   const b = bounds(outer);
   p.scatter(
@@ -581,7 +581,7 @@ function paintFar(p: Painter, r: Rng, h: Hill, size: number, tone0: number, salt
       const ry = ridgeAt(outer, x);
       if (!(y >= ry)) return 0;
       // Close-set under the ridge and gone a little below it, so the body is wash, not grain.
-      const band = Math.exp(-(y - ry) / 0.032);
+      const band = Math.exp(-(y - ry) / 0.026);
       return band * (0.55 + 1.1 * (vn.noise(x * 18 + salt, y * 18) - 0.47));
     },
     1.6,
@@ -749,23 +749,21 @@ function paint(p: Painter, L: Layout, rng: (label: string) => Rng, fallBottom: n
         const keep = (_x: number, y: number) => 1 - 0.7 * smoothstep(ty - 0.7 * hei, ty - 0.1 * hei, y);
         groveTree(p, r, x + r.range(-0.025, 0.025), ty, hei, { part: 'grove', depth: D.mist1 - 0.03, size: 0.0024, tone, keep });
       }
-      // The slope they stand on, a dry line or two that the mist takes at both ends.
-      const half = r.range(0.04, 0.07);
+      // The low mound they stand on: one broad, pale, dry stroke that the mist takes at both ends.
+      const half = r.range(0.024, 0.04);
       const lean = r.range(-0.15, 0.15);
-      for (let q = 0; q < 1 + r.int(2); q++) {
-        const y0 = yb + 0.007 + q * r.range(0.004, 0.007);
-        const path: P[] = [];
-        for (let i = 0; i <= 20; i++) {
-          const u = i / 20;
-          const sx = x - half * (1 - 0.25 * q) + 2 * half * (1 - 0.25 * q) * u;
-          path.push([sx, y0 - 0.006 * Math.sin(Math.PI * u) ** 1.5 + lean * (sx - x) * 0.2]);
-        }
-        p.stroke(path, {
-          element: 'cliff', part: 'bank', depth: D.mist1 - 0.03, size: 0.0022, tone: tone * r.range(0.6, 0.85),
-          chars: chooser('cliff', 0.5), dry: 0.25, noi: 0.5, wave: 20, pressMin: 0.5,
-          taper: (u) => Math.sin(Math.PI * u) ** 0.8,
-        }, r);
+      const y0 = yb + 0.008;
+      const path: P[] = [];
+      for (let i = 0; i <= 20; i++) {
+        const u = i / 20;
+        const sx = x - half + 2 * half * u;
+        path.push([sx, y0 - 0.009 * Math.sin(Math.PI * u) ** 1.5 + lean * (sx - x) * 0.2]);
       }
+      p.stroke(path, {
+        element: 'cliff', part: 'bank', depth: D.mist1 - 0.03, size: 0.0022, tone: tone * r.range(0.4, 0.55),
+        chars: chooser('cliff', 0.5), dry: 0.5, noi: 0.5, wave: 20, pressMin: 0.5, width: 0.0045,
+        taper: (u) => Math.sin(Math.PI * u) ** 0.8,
+      }, r);
     }
   }
   {

@@ -143,14 +143,14 @@ export function paintRiver(p: Painter, rng: Rng, r: River, owner: number, depth:
     if (q.d > 0.95 * half || p.world.ownerAt(x, y) !== owner) continue;
     const edge = q.d / half;
     const nearBoat = Math.exp(-(((x - boat[0]) / 0.08) ** 2 + ((y - boat[1]) / 0.025) ** 2));
-    if (!rng.chance(0.004 + 0.5 * edge ** 4 + 0.8 * nearBoat)) continue;
+    if (!rng.chance(0.0008 + 0.5 * edge ** 4 + 0.35 * nearBoat)) continue;
     if (!seeds.tryAdd(x, y, 0.03 + 0.025 * q.s)) continue;
     const size = 0.0017 + 0.0009 * q.s;
-    const lines = 2 + rng.int(3);
+    const lines = 1 + rng.int(3);
     let ly = y - ((lines - 1) / 2) * 0.0045;
     for (let j = 0; j < lines; j++) {
       // Each line a little shorter than the one above and set off from it, as a bundle.
-      const lk = rng.range(0.05, 0.12) * (0.7 + 0.6 * q.s) * (1 - 0.15 * j);
+      const lk = rng.range(0.05, 0.12) * (0.7 + 0.6 * q.s) * (1 - 0.15 * j) * (1 - 0.65 * nearBoat);
       const lx = x + rng.range(-1, 1) * lk * 0.3;
       const path = ripple(lx - lk, lx + lk, ly, size * rng.range(1, 1.8), rng);
       // One unbroken line that swells and thins in long waves and lifts off at both ends;

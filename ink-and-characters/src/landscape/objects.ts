@@ -168,7 +168,7 @@ export function paintMoon(p: Painter, rng: Rng, x: number, y: number, r: number)
   // fading out, so the moon is mostly the paper the wash leaves.
   const a0 = rng.range(0, Math.PI * 2);
   const ph = rng.range(0, 6.28);
-  const arcs: [number, number, number][] = [[a0, rng.range(0.42, 0.58), 0.42], [a0 + Math.PI * rng.range(1.15, 1.35), rng.range(0.1, 0.18), 0.3]];
+  const arcs: [number, number, number][] = [[a0, rng.range(0.3, 0.42), 0.3], [a0 + Math.PI * rng.range(1.15, 1.35), rng.range(0.08, 0.14), 0.2]];
   for (const [start, part, tone] of arcs) {
     const ring: P[] = [];
     for (let i = 0; i <= 60; i++) {
