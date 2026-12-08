@@ -195,7 +195,8 @@ dd {
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 3px;
+  /* A 4px inset counting the transparent border, so plate 12 = control 8 + 4. */
+  padding: calc(var(--space-xs) - 1px);
   border: 1px solid transparent;
   border-radius: var(--radius-plate);
   background: var(--plate);
@@ -258,6 +259,7 @@ dd {
   left: 50%;
   translate: -50% 0;
   padding: var(--space-xs) var(--space-sm);
+  border: 1px solid transparent;
   border-radius: var(--radius-tip);
   background: var(--tip);
   color: var(--on-tip);
@@ -319,7 +321,7 @@ dd {
     filter: blur(4px);
   }
   .tool[data-busy] svg {
-    animation: turn 1.2s linear infinite;
+    animation: turn var(--dur-spin) linear infinite;
   }
 }
 @keyframes turn {
@@ -334,7 +336,9 @@ dd {
   bottom: calc(76px + env(safe-area-inset-bottom, 0px));
   translate: -50% 0;
   z-index: var(--z-nav);
-  max-width: calc(100% - 32px);
+  /* left: 50% would leave shrink-to-fit only half the screen; size to the sentence instead. */
+  width: max-content;
+  max-width: calc(100% - 2 * var(--space-lg));
   padding: var(--space-sm) var(--space-md);
   border-radius: var(--radius-tip);
   background: var(--tip);
@@ -411,7 +415,7 @@ dd {
 
 /* ------------------------------------------------------------------ the catalogue sheet */
 .sheet {
-  width: min(40rem, calc(100% - 32px));
+  width: min(40rem, calc(100% - 2 * var(--space-lg)));
   max-width: none;
   max-height: calc(100dvh - 48px);
   margin: auto;
@@ -519,6 +523,7 @@ dd {
   color: var(--link);
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
+  transition: color var(--dur-fast) ease-out;
 }
 @media (hover: hover) {
   .sheet a:hover {
@@ -531,7 +536,8 @@ dd {
   flex: none;
   width: 44px;
   height: 44px;
-  margin: -6px -10px 0 0;
+  /* Pulls the 44px target out so the X lines up with the text edge and the title's centre. */
+  margin: calc(-1 * var(--space-xs)) calc(-1 * var(--space-md)) 0 0;
   padding: 0;
   border: 0;
   border-radius: var(--radius-control);
@@ -611,7 +617,7 @@ dd {
 }
 .dict th,
 .dict td {
-  padding: 6px var(--space-sm) 6px 0;
+  padding: var(--space-sm) var(--space-sm) var(--space-sm) 0;
   border-bottom: 1px solid var(--rule);
   text-align: start;
   vertical-align: baseline;

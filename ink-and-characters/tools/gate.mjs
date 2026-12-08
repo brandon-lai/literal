@@ -259,6 +259,20 @@ const cardState = (b) =>
     return { shown: !c.hidden, glyph: f('glyph'), meaning: f('meaning'), pinyin: f('pinyin'), jyutping: f('jyutping'), where: f('where') };
   })()`);
 
+// The slip must hang clear of the glyph it names: its box against the glyph's turned box on screen.
+const slipClear = async (b, index, label) => {
+  const s = await b.eval(`(() => {
+    const g = __ink.drawn()[${index}], p = __ink.poseOf(${index}), at = __ink.toScreen(p.x, p.y);
+    const r = ((g.size * __ink.info().fit) / __ink.cam().w / 2) * (Math.abs(Math.cos(p.rot)) + Math.abs(Math.sin(p.rot)));
+    const v = document.querySelector('#viewport').getBoundingClientRect();
+    const c = document.querySelector('#card').getBoundingClientRect();
+    const l = c.left - v.left, t = c.top - v.top;
+    const clear = l >= at.x + r || l + c.width <= at.x - r || t >= at.y + r || t + c.height <= at.y - r;
+    return { clear, r: Math.round(r), at: [Math.round(at.x), Math.round(at.y)], card: [Math.round(l), Math.round(t), Math.round(c.width), Math.round(c.height)] };
+  })()`);
+  check(`${label}: the slip hangs clear of the glyph it names`, s.clear, `glyph at ${s.at} ±${s.r} px, slip at ${s.card.slice(0, 2)} size ${s.card.slice(2).join('×')}`);
+};
+
 function readingsOk(card, label) {
   const want = READINGS[card.glyph];
   check(
@@ -534,6 +548,7 @@ async function input() {
     const hovered = await cardState(b);
     check('hover: the slip names the glyph under the pointer', hovered.shown && under && hovered.glyph === under.char, `${under?.char} under the pointer, slip shows ${hovered.glyph}`);
     readingsOk(hovered, 'hover');
+    if (under) await slipClear(b, under.index, 'hover');
     await b.mouse('mouseMoved', 20, 450);
     await sleep(200);
     check('hover: the slip goes when the pointer leaves', !(await cardState(b)).shown);
@@ -636,6 +651,8 @@ async function input() {
     const said = await b.eval(`document.querySelector('#status').textContent`);
     check('keyboard: Enter reads the centre glyph aloud and on the slip', read.shown && said.includes(read.glyph) && said.includes(read.pinyin), said);
     readingsOk(read, 'keyboard');
+    const centre = await b.eval(`(() => { const [w, h] = __ink.info().css; return __ink.pickAt(w / 2, h / 2, 24); })()`);
+    if (centre) await slipClear(b, centre.index, 'keyboard');
     await b.key('Escape');
     await sleep(200);
     check('keyboard: Escape closes the slip', !(await cardState(b)).shown);
@@ -739,6 +756,16 @@ async function input() {
     await sleep(200);
     const p1 = await screenOf(t, hero.x, hero.y);
     check('touch pan: the painting follows one finger', Math.abs(p1.x - p0.x + 80) < 2 && Math.abs(p1.y - p0.y + 50) < 2, `moved ${(p1.x - p0.x).toFixed(1)}, ${(p1.y - p0.y).toFixed(1)} px for -80, -50`);
+
+    // Tap the peak's 山 while zoomed in, where the glyph is large: the slip must not cover it.
+    await t.touch('touchStart', [[p1.x, p1.y]]);
+    await sleep(80);
+    await t.touch('touchEnd', []);
+    await sleep(250);
+    const peak = await t.eval(`__ink.pickAt(${p1.x - art.vx}, ${p1.y - art.vy}, 14)`);
+    const zoomedTap = await cardState(t);
+    check('tap zoomed: the slip names the peak', zoomedTap.shown && peak && zoomedTap.glyph === peak.char, `${peak?.char} under the finger, slip shows ${zoomedTap.glyph}`);
+    if (peak) await slipClear(t, peak.index, 'tap zoomed');
 
     // Pinch back in: clamps at the whole painting.
     for (let i = 0; i <= 12; i++) {

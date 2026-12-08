@@ -120,4 +120,12 @@ clickable through a stretched link on its title, so screen readers hear the titl
 
 ## Motion
 
-None beyond a 150ms colour change on hover, under `(hover: hover)`.
+None beyond a 150ms colour change on hover, under `(hover: hover)`. A pressed link dims to
+`on-wall-muted` while it is held, with no movement.
+
+## Known lint notes
+
+- sloplint gate 20 (no hallmark stamp) is hallmark bookkeeping and does not apply.
+- sloplint resolves the root-absolute `/site.css` against the filesystem root, so it reports
+  gate 26a on both pages. A copy linked as `site.css` passes. The pages keep the absolute
+  link because `404.html` is served at any depth.

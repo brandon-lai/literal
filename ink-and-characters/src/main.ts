@@ -342,6 +342,10 @@ async function boot(): Promise<void> {
   // ------------------------------------------------------------------ resize, visibility, context
   measure();
   new ResizeObserver(() => {
+    // A page that is hidden or collapsed for a moment (a minimised window, a full-page
+    // capture) measures a pixel or less. Clamping the camera to that would throw it back
+    // to the centre for good, so wait for a real size.
+    if (REEL ? innerWidth < 2 || innerHeight < 2 : viewport.clientWidth < 2 || viewport.clientHeight < 2) return;
     measure();
     if (scene) seq = buildSequence(scene.landmarks, shortSide());
     setCam(cam);
@@ -383,7 +387,7 @@ async function boot(): Promise<void> {
     return pick(drawn, scene.landmarks, timeNow(), bloom, seal, p.x, p.y, (slopPx * cam.w) / fitCss());
   }
 
-  function showCard(i: number, x: number, y: number, speak: boolean): void {
+  function showCard(i: number, speak: boolean): void {
     if (i < 0) {
       card.hide();
       if (hover !== -1) {
@@ -393,8 +397,13 @@ async function boot(): Promise<void> {
       return;
     }
     const g = drawn[i];
-    const info = { char: charAt(g, timeNow()), part: g.part };
-    card.show(info, x, y, viewport.getBoundingClientRect());
+    const t = timeNow();
+    const info = { char: charAt(g, t), part: g.part };
+    // The card hangs beside the glyph's box as drawn (moved and turned), not beside the pointer.
+    const p = scene ? pose(g, t, scene.landmarks) : g;
+    const at = toScreen(cam, p.x, p.y);
+    const r = ((g.size * fitCss()) / cam.w / 2) * (Math.abs(Math.cos(p.rot)) + Math.abs(Math.sin(p.rot)));
+    card.show(info, { ...at, r }, viewport.getBoundingClientRect());
     if (speak) status.textContent = announcement(info);
     if (hover !== i) {
       hover = i;
@@ -524,13 +533,13 @@ async function boot(): Promise<void> {
         redraw();
       },
       hover(x, y) {
-        showCard(pickAtCss(x, y, 3), x, y, false);
+        showCard(pickAtCss(x, y, 3), false);
       },
       leave() {
-        showCard(-1, 0, 0, false);
+        showCard(-1, false);
       },
       tap(x, y, kind) {
-        showCard(pickAtCss(x, y, kind === 'touch' ? 14 : 4), x, y, true);
+        showCard(pickAtCss(x, y, kind === 'touch' ? 14 : 4), true);
       },
       key(e) {
         const step = e.shiftKey ? 0.4 : 0.12;
@@ -564,12 +573,12 @@ async function boot(): Promise<void> {
             const cy = stage.cssH / 2;
             const i = pickAtCss(cx, cy, 24);
             if (i < 0) status.textContent = 'No character at the centre. Zoom in or move, then try again.';
-            showCard(i, cx, cy, true);
+            showCard(i, true);
             return true;
           }
           case 'Escape':
             if (!card.info) return false;
-            showCard(-1, 0, 0, false);
+            showCard(-1, false);
             return true;
           default:
             return false;
@@ -600,7 +609,7 @@ async function boot(): Promise<void> {
       regenerate.setAttribute('aria-disabled', 'true');
       regenerate.dataset.busy = 'true';
       status.textContent = 'Painting a new landscape…';
-      showCard(-1, 0, 0, false);
+      showCard(-1, false);
       seed = randomSeed();
       try {
         const s = await compose(seed);

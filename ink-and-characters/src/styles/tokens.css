@@ -3,6 +3,7 @@
  * paper at 86.9° (the PRD's paper, #F2EAD8) and cinnabar at 26.8° (the PRD's seal, #B22222).
  * Primitives name a value; rules use only the semantic tokens below them. DESIGN.md says why.
  */
+/* Hallmark · waive 22 · --painting-ink is the PRD's #111111, the one ink the renderer paints every glyph with · the PRD pins the painting's ink as a neutral, and the dictionary's sample characters must match the painting */
 @font-face {
   font-family: 'LXGW WenKai TC';
   src: url('../assets/fonts/wenkai-tc-subset.woff2') format('woff2');
@@ -32,7 +33,7 @@
 
   /* the painting's materials (mirrored as sRGB in src/render/palette.ts) */
   --painting-paper: var(--paper-100);
-  --painting-ink: #111111;
+  --painting-ink: oklch(17.76% 0 0); /* the PRD's ink, #111111 */
   --seal: var(--cinnabar-500);
 
   /* the wall and what hangs on it */
@@ -101,6 +102,7 @@
   --dur-fast: 150ms;
   --dur-enter: 250ms;
   --dur-swap: 300ms;
+  --dur-spin: 1.2s;
   --tip-delay: 600ms;
 
   --z-raised: 10;

@@ -48,8 +48,11 @@ export class Card {
     return this.shown;
   }
 
-  /** Show the card for a glyph next to a point in CSS pixels, kept inside the bounds. */
-  show(info: CardInfo, x: number, y: number, bounds: DOMRect): void {
+  /**
+   * Show the card for a glyph beside its box on screen (centre and half-size in CSS pixels),
+   * so it never covers the character it names: to the right, else left, below, above.
+   */
+  show(info: CardInfo, at: { x: number; y: number; r: number }, bounds: DOMRect): void {
     const r = readings[info.char];
     if (!r) return this.hide();
     if (!this.shown || this.shown.char !== info.char || this.shown.part !== info.part) {
@@ -63,13 +66,23 @@ export class Card {
     this.el.hidden = false;
     const w = this.el.offsetWidth;
     const h = this.el.offsetHeight;
-    const gap = 18;
-    let left = x + gap;
-    let top = y + gap;
-    if (left + w > bounds.right - 8) left = x - gap - w;
-    if (top + h > bounds.bottom - 8) top = y - gap - h;
-    left = Math.max(bounds.left + 8, Math.min(left, bounds.right - w - 8));
-    top = Math.max(bounds.top + 8, Math.min(top, bounds.bottom - h - 8));
+    // 16 px clears a mouse arrow whose hotspot is on the glyph's edge.
+    const gap = 16;
+    const m = 8;
+    const clampX = (l: number) => Math.max(bounds.left + m, Math.min(l, bounds.right - w - m));
+    const clampY = (t: number) => Math.max(bounds.top + m, Math.min(t, bounds.bottom - h - m));
+    const fits = ([l, t]: [number, number]) =>
+      l >= bounds.left + m && l + w <= bounds.right - m && t >= bounds.top + m && t + h <= bounds.bottom - m;
+    const beside = clampY(at.y - h / 2);
+    const across = clampX(at.x - w / 2);
+    const below: [number, number] = [across, at.y + at.r + gap];
+    const spots: [number, number][] = [
+      [at.x + at.r + gap, beside],
+      [at.x - at.r - gap - w, beside],
+      below,
+      [across, at.y - at.r - gap - h],
+    ];
+    const [left, top] = spots.find(fits) ?? [below[0], clampY(below[1])];
     this.el.style.translate = `${Math.round(left)}px ${Math.round(top)}px`;
   }
 

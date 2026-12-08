@@ -230,7 +230,7 @@ browser with `contrast.mjs`): text on card stock 17.6:1, light text on the wall 
 on the rail 12.0:1, muted wall text 7.7:1 on the rail, muted text on card stock 6.3:1,
 cinnabar focus on the wall 7.2:1 and on a hovered tool 4.5:1, cinnabar-600 focus and links
 on paper 6.8:1. **Lowest text pair: muted text on the table rule, 4.83:1.** Disabled tools
-drop to `--disabled`, which is deliberately below 3:1 and is paired with `aria-disabled`.
+drop to `--tool-disabled`, which is deliberately below 3:1 and is paired with `aria-disabled`.
 
 ## Type
 
@@ -265,6 +265,11 @@ tool swaps its icon with better-ui's cross-fade and its name with it, so what it
 what it does. While a new painting is composing, its tool is `aria-disabled` and its icon
 turns slowly (motion-safe only); the status region announces the result.
 
+The dictionary slip hangs beside the mark it names, 16 px clear of the glyph's box as
+drawn (moved and turned): to its right, else its left, below or above. It never covers the
+character it describes, however far you have zoomed, and it holds still while the pointer
+moves within one mark.
+
 ## Motion values
 
 - Hover and colour: 150 ms `ease-out`, background and colour only.
@@ -274,6 +279,8 @@ turns slowly (motion-safe only); the status region announces the result.
 - Wall label away on zoom: opacity 150 ms, back 300 ms.
 - Catalogue sheet: 250 ms in, 150 ms out, opacity for everyone plus a 0.96 scale when
   motion is welcome.
+- New painting composing: the tool's icon turns once per 1.2 s (`--dur-spin`), motion-safe
+  only; the greyed `aria-disabled` state and the status message carry it otherwise.
 - The painting's camera eases over 260 ms for button and key steps, and jumps when motion is
   reduced. The painting under reduced motion is a still: mist and water stop at a chosen
   moment and the bloom is skipped.
@@ -281,3 +288,14 @@ turns slowly (motion-safe only); the status region announces the result.
 ## Known lint waivers
 
 - sloplint gate 20 (no hallmark stamp) is hallmark bookkeeping and does not apply.
+- sloplint gate 22 is waived in `tokens.css` for `--painting-ink` alone: it is the PRD's
+  neutral ink, `#111111`, the one ink the renderer paints with, so the dictionary's sample
+  characters match the painting. Every UI neutral is tinted to the paper hue.
+- sloplint gates 26a and 26b on `index.html`: this is a Vite shell whose stylesheets are
+  imported by `src/main.ts`, which sloplint does not follow. The same shell linted with
+  `tokens.css` and `app.css` linked passes both; the focus, press and disabled states are
+  in `app.css`.
+- transitions-agent suggests its panel-reveal recipe for the catalogue sheet (400 ms in,
+  350 ms out). Dismissed: better-ui keeps UI motion at 300 ms or less and exits at 150 ms.
+  Its reading of the sheet's easing as `ease` is the `--ease-out` token, which it does not
+  resolve.
