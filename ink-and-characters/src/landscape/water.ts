@@ -175,7 +175,8 @@ export function paintShore(
     }
     p.stroke(path, {
       element: 'river', part: 'river', depth: o.depth, size: o.size, tone: o.tone * rng.range(0.7, 1.1), chars: () => '江',
-      follow: 1, jitter: 3, noi: 0.7, dry: 0.3, pressMin: 0.75, motion: move,
+      follow: 1, jitter: 3, noi: 0.6, wave: 30, pressMin: 0.55, motion: move,
+      taper: (t) => Math.min(1, 5 * t, 3 * (1 - t)),
     }, rng);
     yk += rng.range(0.0025, 0.0055);
   }
@@ -228,29 +229,53 @@ export function paintFall(
     for (const l of f.ledges) k = Math.max(k, y >= l ? Math.exp(-(y - l) / 0.015) : 0);
     return k;
   };
+  // At each ledge a rock juts over the water from the side the stream leaves, and the
+  // water comes down past it: an outline of a few strokes, the streaks kept out of it.
+  const lumps: { x: number; y: number; rx: number; ry: number }[] = [];
+  for (const l of f.ledges) {
+    if (l < f.y0 + 0.02 || l > f.y1 - 0.02) continue;
+    const dir = Math.sign(f.x(l + 0.02) - f.x(l - 0.01)) || 1;
+    const h = f.half(l - 0.004);
+    const rx = h * rng.range(0.7, 1.0);
+    const ry = rng.range(0.004, 0.007);
+    const cx = f.x(l - 0.004) - dir * (h * 0.85 + rx * 0.15);
+    const cy = l - ry * 0.4;
+    lumps.push({ x: cx, y: cy, rx, ry });
+    const path: P[] = [];
+    for (let i = 0; i <= 14; i++) {
+      const a = Math.PI * (1 + i / 14);
+      path.push([cx + rx * Math.cos(a) * (0.9 + 0.2 * rng.next()), cy + ry * Math.sin(a) * (0.9 + 0.2 * rng.next())]);
+    }
+    p.stroke(path, {
+      element: 'cliff', part: 'waterfall-rock', depth: o.depth + 0.012, size: Z * 0.95, tone: rng.range(0.7, 0.85), chars: rockChars,
+      width: Z * 1.1, noi: 0.5, wave: 20, pressMin: 0.5, taper: (t) => Math.min(1, 5 * t, 5 * (1 - t)), keep: (_x, yy) => o.fade(yy), blur: 0.12,
+    }, rng);
+  }
   for (const side of [-1, 1]) {
-    // The inner edge: runs of rock of uneven length and distance from the water.
-    let y = f.y0 - 0.005;
+    // The inner edge: long lines of uneven weight that come and go, heavier on the shaded
+    // right; at the ledges and the top the rock overhangs the water a little more.
+    const shade = side > 0 ? 1 : 0.72;
+    let y = f.y0 - 0.004 + rng.range(0, 0.01);
     while (y < f.y1) {
-      const y1 = Math.min(f.y1, y + rng.range(0.012, 0.045));
-      if (rng.chance(0.85)) {
-        const off = rng.range(0.3, 1.3) * Z;
+      const y1 = Math.min(f.y1, y + rng.range(0.03, 0.09));
+      if (rng.chance(side > 0 ? 0.85 : 0.65)) {
+        const off = rng.range(0.2, 0.9) * Z;
         const n0 = rng.next() * 50;
         const path: P[] = [];
-        for (let i = 0; i <= 16; i++) {
-          const yy = y + ((y1 - y) * i) / 16;
-          path.push([f.x(yy) + side * (f.half(yy) + off + Z * 1.4 * (vn.noise(yy * 80, n0) - 0.47)), yy]);
+        for (let i = 0; i <= 24; i++) {
+          const yy = y + ((y1 - y) * i) / 24;
+          path.push([f.x(yy) + side * (f.half(yy) + off + Z * 1.1 * (vn.noise(yy * 40, n0) - 0.47)), yy]);
         }
         // Lay the rows away from the water: the path runs down on the left, up on the right.
         if (side > 0) path.reverse();
         const lip = lipNear((y + y1) / 2);
         p.stroke(path, {
-          element: 'cliff', part: 'waterfall-rock', depth: o.depth + 0.01, size: Z * 1.1, tone: rng.range(0.75, 0.95) + 0.1 * lip, chars: rockChars,
-          width: Z * (1.3 + 2.2 * lip + rng.range(0, 1.2)), align: 0, pack: 0.72, noi: 0.8, wave: 10, dry: 0.16, pressMin: 0.5,
-          keep: (_x, yy) => o.fade(yy), blur: 0.15,
+          element: 'cliff', part: 'waterfall-rock', depth: o.depth + 0.01, size: Z * 1.05, tone: shade * (rng.range(0.7, 0.9) + 0.08 * lip), chars: rockChars,
+          width: Z * (0.8 + 0.9 * lip + rng.range(0, 0.7)) * shade, align: 0, pack: 0.72, noi: 0.6, wave: 30, dry: 0.08, pressMin: 0.35,
+          taper: (t) => Math.min(1, 4 * t, 4 * (1 - t)), keep: (_x, yy) => o.fade(yy), blur: 0.15,
         }, rng);
       }
-      y = y1 + (rng.chance(0.3) ? rng.range(0.003, 0.01) : 0);
+      y = y1 + (rng.chance(0.45) ? rng.range(0.004, 0.02) : 0);
     }
     // Further out, short paler strokes down the rock face.
     const n = Math.round((f.y1 - f.y0) / 0.012);
@@ -275,16 +300,19 @@ export function paintFall(
     const bottom = d + 2 < stops.length ? stops[d + 1] + 0.006 : stops[d + 1] - 0.01;
     const streaks = 3 + rng.int(2);
     for (let k = 0; k < streaks; k++) {
-      const u = rng.range(-0.7, 0.7);
+      // Off the middle, so no hairline runs down the centre of the fall.
+      const u = (rng.chance(0.5) ? 1 : -1) * rng.range(0.3, 0.75);
       const size = o.size * rng.range(0.7, 1);
       const a = top + rng.range(0, 0.25) * (bottom - top);
       const b = bottom - rng.range(0, 0.2) * (bottom - top);
       if (b - a < 0.05) continue;
-      const tone = rng.range(0.08, 0.16);
+      const tone = rng.range(0.06, 0.13);
       const speed = o.speed * rng.range(0.85, 1.15);
       for (let gy = a + rng.range(0, 1.5) * size; gy < b; gy += size * rng.range(0.95, 1.35)) {
+        const gx = f.x(gy) + u * f.half(gy);
+        if (lumps.some((q) => ((gx - q.x) / q.rx) ** 2 + ((gy - q.y) / (q.ry * 1.6)) ** 2 < 1)) continue;
         p.add({
-          x: f.x(gy) + u * f.half(gy), y: gy, size: size * rng.range(0.92, 1.05), char: rng.weighted(FALL_CHARS),
+          x: gx, y: gy, size: size * rng.range(0.92, 1.05), char: rng.weighted(FALL_CHARS),
           element: 'waterfall', part: 'waterfall', tone: tone * rng.range(0.8, 1.15), depth: o.depth,
           anim: Anim.Stream, p: [speed, a, b, o.path],
         }, rng, 0);

@@ -1,6 +1,6 @@
 import atlasMeta from '../data/glyphs.json';
 import { pathLength, type P } from './geom';
-import { clamp } from './noise';
+import { clamp, smoothstep } from './noise';
 import { Placer } from './placer';
 import type { Rng } from './rng';
 import { Anim, Paint, type ElementId, type Glyph } from './types';
@@ -82,6 +82,12 @@ export class Painter {
   readonly glyphs: Glyph[] = [];
   readonly solid = new Placer(0.004);
   readonly air = new Placer(0.012);
+  /**
+   * Where the stroke being drawn gives out in the mist, as a value of its keep: each
+   * stroke stops at its own height and lifts off there, so the edge of a mist band is
+   * ragged rather than a fade. Below 0, each glyph draws its own.
+   */
+  private cut = -1;
 
   constructor(readonly world: World, readonly noise: ValueNoise) {}
 
@@ -103,7 +109,12 @@ export class Painter {
 
   /** Set one character if the spot is free and visible. Returns whether it was set. */
   put(s: Stroke, rng: Rng, x: number, y: number, size: number, tone: number, rot = 0): boolean {
-    if (s.keep) tone *= s.keep(x, y);
+    if (s.keep) {
+      const k = s.keep(x, y);
+      const c = this.cut >= 0 ? this.cut : rng.range(0.05, 0.7);
+      if (k <= c) return false;
+      tone *= smoothstep(c, c + 0.12, k) * (0.6 + 0.4 * k);
+    }
     if (tone < 0.025) return false;
     if (s.owner !== undefined && this.world.ownerAt(x, y) !== s.owner) return false;
     if (!s.ignoreCover && this.world.hidden(x, y, 0.3 * size, s.depth)) return false;
@@ -140,6 +151,8 @@ export class Painter {
     let placed = 0;
     let k = 1;
     let d = s.size * spacing * rng.next() * 0.5;
+    const outer = this.cut;
+    this.cut = s.keep ? rng.range(0.08, 0.75) : -1;
     while (d <= L) {
       while (k < n - 1 && cum[k] < d) k++;
       const seg = cum[k] - cum[k - 1] || 1e-12;
@@ -178,6 +191,7 @@ export class Painter {
       // of type does; with steady ones the parallel strokes of a texture read as a print.
       d += size * spacing * rng.range(0.85, 1.3);
     }
+    this.cut = outer;
     return placed;
   }
 

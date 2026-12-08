@@ -69,6 +69,8 @@ export class World {
   readonly forms: Form[] = [];
   private depths: number[] = [-1];
   private owner = new Uint16Array(OWNER_W * OWNER_H);
+  /** The form each owner covered, so a wash can show through a nearer form's mist. */
+  private under = new Uint16Array(OWNER_W * OWNER_H);
   private acc = new Float32Array(WASH_W * WASH_H * 4);
   private rastered = false;
   private reserves: { depth: number; f: (x: number, y: number) => number }[] = [];
@@ -119,7 +121,36 @@ export class World {
       for (let k = 0; k + 1 < xs.length; k += 2) {
         const c0 = Math.max(0, Math.ceil(xs[k] * SX - 0.5));
         const c1 = Math.min(OWNER_W - 1, Math.floor(xs[k + 1] * SX - 0.5));
-        if (c1 >= c0) this.owner.fill(f.id, r * OWNER_W + c0, r * OWNER_W + c1 + 1);
+        if (c1 < c0) continue;
+        // Where a form has gone wholly into mist it hides nothing: what lies behind shows
+        // until its own mist takes it, rather than ending on the lost form's outline.
+        const keep = f.fill?.keep;
+        const y = (r + 0.5) / SY;
+        const claim = (from: number, to: number) => {
+          for (let c = from; c <= to; c++) {
+            const at = r * OWNER_W + c;
+            this.under[at] = this.owner[at];
+            this.owner[at] = f.id;
+          }
+        };
+        if (!keep) {
+          claim(c0, c1);
+          continue;
+        }
+        // The mist changes over tens of texels, so test it every eighth and look closer
+        // only where a span crosses the edge.
+        let ka = keep((c0 + 0.5) / SX, y);
+        for (let a = c0; ; a += 8) {
+          const b = Math.min(c1, a + 8);
+          const kb = b > a ? keep((b + 0.5) / SX, y) : ka;
+          const end = b === c1 ? b : b - 1;
+          if (ka > 0.08 && kb > 0.08) claim(a, end);
+          else if (ka > 0.02 || kb > 0.02) {
+            for (let c = a; c <= end; c++) if (keep((c + 0.5) / SX, y) > 0.04) claim(c, c);
+          }
+          if (b === c1) break;
+          ka = kb;
+        }
       }
     }
   }
@@ -201,36 +232,55 @@ export class World {
 
     const data = new Uint8Array(WASH_W * WASH_H * 4);
     const ids = [0, 0, 0, 0];
+    const unders = [0, 0, 0, 0];
     const chan = [0, 0, 0, 0];
+    /** Add a form's wash at a point with weight w, returning how much of it the mist kept. */
+    const lay = (id: number, w: number, x: number, y: number): number => {
+      const f = this.forms[id - 1].fill;
+      if (!f) return 1;
+      const keep = f.keep ? f.keep(x, y) : 1;
+      if (keep <= 0) return 0;
+      const t = clamp((y - f.top) / (f.bottom - f.top));
+      const m = mottleAt(x, y);
+      const thin = f.foot === undefined ? 1 : 1 - smoothstep(f.foot, 1, t + 0.25 * (m - 0.55) * (1 - f.foot));
+      const v = w * keep * thin;
+      chan[0] += v * ((f.ink ?? 0) * m + (f.inkAt ? f.inkAt(x, y) : 0));
+      chan[1] += v * (f.rock ?? 0) * (1 - smoothstep(0.45, 0.95, t)) * m;
+      chan[2] += v * (f.earth ?? 0) * smoothstep(0.3, 0.85, t) * (0.6 + 0.4 * m);
+      chan[3] += v * (f.cool ?? 0) * m;
+      return keep;
+    };
     for (let j = 0; j < WASH_H; j++) {
       for (let i = 0; i < WASH_W; i++) {
         const x = (i + 0.5) / WASH_W;
         const y = (j + 0.5) / WASH_W;
-        ids[0] = this.owner[2 * j * OWNER_W + 2 * i];
-        ids[1] = this.owner[2 * j * OWNER_W + 2 * i + 1];
-        ids[2] = this.owner[(2 * j + 1) * OWNER_W + 2 * i];
-        ids[3] = this.owner[(2 * j + 1) * OWNER_W + 2 * i + 1];
+        const s00 = 2 * j * OWNER_W + 2 * i;
+        const at = [s00, s00 + 1, s00 + OWNER_W, s00 + OWNER_W + 1];
+        for (let k = 0; k < 4; k++) {
+          ids[k] = this.owner[at[k]];
+          unders[k] = this.under[at[k]];
+        }
         chan[0] = chan[1] = chan[2] = chan[3] = 0;
+        // How much of the paper here the mist has left to the forms, for the brush washes.
+        let veil = 0;
         for (let k = 0; k < 4; k++) {
           const id = ids[k];
-          if (!id) continue;
+          if (!id) {
+            veil += 0.25;
+            continue;
+          }
           let same = 0;
-          for (let m = 0; m < k; m++) if (ids[m] === id) same = 1;
+          for (let m = 0; m < k; m++) if (ids[m] === id && unders[m] === unders[k]) same = 1;
           if (same) continue;
           let share = 0;
-          for (let m = k; m < 4; m++) if (ids[m] === id) share += 0.25;
-          const f = this.forms[id - 1].fill;
-          if (!f) continue;
-          const t = clamp((y - f.top) / (f.bottom - f.top));
-          const keep = f.keep ? f.keep(x, y) : 1;
-          if (keep <= 0) continue;
-          const m = mottleAt(x, y);
-          const thin = f.foot === undefined ? 1 : 1 - smoothstep(f.foot, 1, t + 0.25 * (m - 0.55) * (1 - f.foot));
-          const w = share * keep * thin;
-          chan[0] += w * ((f.ink ?? 0) * m + (f.inkAt ? f.inkAt(x, y) : 0));
-          chan[1] += w * (f.rock ?? 0) * (1 - smoothstep(0.45, 0.95, t)) * m;
-          chan[2] += w * (f.earth ?? 0) * smoothstep(0.3, 0.85, t) * (0.6 + 0.4 * m);
-          chan[3] += w * (f.cool ?? 0) * m;
+          for (let m = k; m < 4; m++) if (ids[m] === id && unders[m] === unders[k]) share += 0.25;
+          // A form going into mist thins like paper going white, and a form close behind
+          // it shows through as much as it has thinned, so the nearer one's outline
+          // doesn't cut across it. Distant ranges stay hidden behind the mist.
+          const keep = lay(id, share, x, y);
+          veil += share * keep;
+          const u = unders[k];
+          if (keep < 1 && u && this.depths[id] - this.depths[u] < 0.12) lay(u, share * (1 - keep), x, y);
         }
         const o = (j * WASH_W + i) * 4;
         let bare = 1;
@@ -239,7 +289,7 @@ export class World {
           for (const r of this.reserves) if (d <= r.depth + 1e-6) bare *= r.f(x, y);
         }
         for (let c = 0; c < 4; c++) {
-          const v = (chan[c] + (1 - Math.exp(-this.acc[o + c]))) * bare;
+          const v = (chan[c] + (1 - Math.exp(-this.acc[o + c])) * veil) * bare;
           data[o + c] = Math.round(clamp(v) * 255);
         }
       }

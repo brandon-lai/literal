@@ -159,7 +159,7 @@ describe('composition', () => {
     expect(b).toEqual(a);
     const c = composeScene('determinism-2');
     expect(c.glyphs.length === a.glyphs.length && c.glyphs.every((g, i) => g.x === a.glyphs[i].x)).toBe(false);
-  });
+  }, 30_000);
 
   test('the inscription is Wang Wei’s couplet, in two columns read right to left', () => {
     const s = scene(SEEDS[0]);

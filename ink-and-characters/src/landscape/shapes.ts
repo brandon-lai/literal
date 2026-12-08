@@ -172,46 +172,107 @@ export interface TexOpts {
   dis?: (rng: Rng) => number;
   /** Jitter at a layer (counted from 1), in world units. */
   noi?: (layer: number) => number;
+  /** Most strokes in one bunch after its lead. */
+  per?: number;
+  /** Whether a bunch may start here, as where the form is in sight. */
+  ok?: (x: number, y: number) => boolean;
 }
+
+/** Anywhere along a contour but thicker toward the flanks, the crown kept lighter. */
+export const spread = (rng: Rng): number => {
+  for (;;) {
+    const m = rng.range(0.03, 0.97);
+    if (rng.chance(0.3 + 0.7 * Math.abs(2 * m - 1))) return m;
+  }
+};
 
 export const flanks = (lo = 0, hi = 1 / 3) => (rng: Rng) =>
   rng.next() > 0.5 ? lo + (hi - lo) * rng.next() : 1 - lo - (hi - lo) * rng.next();
 
+export interface TexStroke {
+  path: P[];
+  layer: number;
+  mid: number;
+  /** The first and heaviest stroke of its bunch. */
+  lead: boolean;
+  /** On the shadowed right flank. */
+  right: boolean;
+}
+
 /**
  * Texture strokes, after texture(): pieces of contour lines interpolated between the
- * nested layers, nervous on the outer layers and calmer inside. Each stroke takes its
- * own place between the layers, so they bunch and part as a brush's do rather than
- * stepping down the form at even intervals like the teeth of a comb.
+ * nested layers, nervous on the outer layers and calmer inside. They come in bunches,
+ * the way hemp-fibre strokes (披麻皴) are laid: a long lead
+ * stroke and a few shorter ones beside it on the neighbouring contours, then bare rock
+ * before the next bunch. Two in three bunches go to the shadowed right flank, leaving
+ * the lit left face mostly paper.
  */
-export function texture(vn: ValueNoise, rng: Rng, layers: P[][], o: TexOpts): { path: P[]; layer: number; mid: number }[] {
+export function bunches(vn: ValueNoise, rng: Rng, layers: P[][], o: TexOpts): TexStroke[] {
   const nl = layers.length;
   const N = layers[0].length;
-  const dis = o.dis ?? flanks();
+  const dis = o.dis ?? spread;
   const len = o.len ?? 0.2;
   const noi = o.noi ?? ((l: number) => 0.022 / l);
-  const out: { path: P[]; layer: number; mid: number }[] = [];
+  const out: TexStroke[] = [];
   for (let i = 0; i < o.n; i++) {
-    const mid = Math.floor(dis(rng) * N);
-    const hlen = Math.floor((0.25 + 0.75 * rng.next()) * N * len);
-    const start = clamp(mid - hlen, 0, N);
-    const end = clamp(mid + hlen, 0, N);
-    const layer = rng.next() * (nl - 1);
-    const lo = Math.floor(layer);
-    const hi = Math.min(nl - 1, Math.ceil(layer));
-    const p = layer - lo;
-    const amp = noi(layer + 1);
-    const path: P[] = [];
-    for (let j = start; j < end; j++) {
-      const x = layers[lo][j][0] * (1 - p) + layers[hi][j][0] * p;
-      const y = layers[lo][j][1] * (1 - p) + layers[hi][j][1] * p;
-      path.push([x + amp * (vn.noise(x * 600, j * 0.5) - 0.468), y + amp * (vn.noise(y * 600, j * 0.5 + 31.7) - 0.468)]);
+    let m0 = 0;
+    let l0 = 0;
+    let found = false;
+    for (let t = 0; t < 10 && !found; t++) {
+      m0 = dis(rng);
+      if (m0 < 0.5 && rng.chance(0.7)) m0 = dis(rng);
+      l0 = rng.next() * (nl - 1);
+      const q = layers[Math.round(l0)][Math.min(N - 1, Math.floor(m0 * N))];
+      found = !o.ok || o.ok(q[0], q[1]);
     }
-    if (path.length >= 2) out.push({ path, layer, mid: mid / N });
+    if (!found) continue;
+    const right = m0 >= 0.5;
+    const step = rng.range(0.1, 0.24) * (rng.chance(0.5) ? 1 : -1);
+    const k = 1 + rng.int((o.per ?? 3) + 1);
+    const h0 = (0.45 + 0.55 * rng.next()) * len * (right ? 1 : 0.7);
+    for (let s = 0; s <= k; s++) {
+      const layer = clamp(l0 + s * step * rng.range(0.7, 1.3), 0, nl - 1);
+      const mid = Math.floor(clamp(m0 + rng.range(-0.012, 0.012)) * N);
+      const hlen = Math.floor(h0 * (1 - 0.16 * s) * rng.range(0.85, 1.1) * N);
+      const lo = Math.floor(layer);
+      const hi = Math.min(nl - 1, Math.ceil(layer));
+      const f = layer - lo;
+      const amp = noi(layer + 1);
+      const path: P[] = [];
+      for (let j = clamp(mid - hlen, 0, N); j < clamp(mid + hlen, 0, N); j++) {
+        const x = layers[lo][j][0] * (1 - f) + layers[hi][j][0] * f;
+        const y = layers[lo][j][1] * (1 - f) + layers[hi][j][1] * f;
+        path.push([x + amp * (vn.noise(x * 600, j * 0.5) - 0.468), y + amp * (vn.noise(y * 600, j * 0.5 + 31.7) - 0.468)]);
+      }
+      if (path.length >= 3) out.push({ path, layer, mid: mid / N, lead: s === 0, right });
+    }
   }
   return out;
 }
 
-/** Feet, after foot(): short strokes curling out from the ends of the contours. */
+/** How sharply a path turns along its length, smoothed and scaled so its sharpest turn is 1. */
+export function turning(path: readonly P[]): (u: number) => number {
+  const n = path.length;
+  const a = new Float64Array(n);
+  for (let i = 1; i < n - 1; i++) {
+    const a1 = Math.atan2(path[i][1] - path[i - 1][1], path[i][0] - path[i - 1][0]);
+    const a2 = Math.atan2(path[i + 1][1] - path[i][1], path[i + 1][0] - path[i][0]);
+    const d = Math.abs(a2 - a1);
+    a[i] = d > Math.PI ? 2 * Math.PI - d : d;
+  }
+  const sm = new Float64Array(n);
+  let max = 0.15;
+  for (let i = 0; i < n; i++) {
+    let acc = 0;
+    let c = 0;
+    for (let j = Math.max(0, i - 3); j <= Math.min(n - 1, i + 3); j++, c++) acc += a[j];
+    sm[i] = acc / c;
+    max = Math.max(max, sm[i]);
+  }
+  return (u) => sm[Math.min(n - 1, Math.max(0, Math.round(u * (n - 1))))] / max;
+}
+
+/** Feet, after foot()after foot(): short strokes curling out from the ends of the contours. */
 export function feet(vn: ValueNoise, rng: Rng, layers: P[][], scale: number): P[][] {
   const out: P[][] = [];
   const span = 10;
@@ -258,6 +319,8 @@ export interface MountStyle {
   shade?: { share: number; amount: number; radius: number; maxLayer?: number };
   keep?: (x: number, y: number) => number;
   blur?: number;
+  /** How many moss dots (苔點) along the ridges and at the feet of the texture. */
+  moss?: number;
 }
 
 /** Paint a mountain in characters: outline, feet, texture strokes and their shading. */
@@ -278,20 +341,77 @@ export function paintMount(p: Painter, rng: Rng, m: Mount, form: Form, st: Mount
       p.stroke(f, { ...base, size: st.foot.size, tone: st.foot.tone * rng.range(0.7, 1.1), owner: undefined }, rng);
     }
   }
-  // Texture strokes in fine characters, so each reads as an unbroken hairline that
-  // swells to two or three rows in the middle of the heavier strokes and lifts to a
-  // point at both ends; more of the heavy ones fall on the shadowed right.
-  const strokes = texture(p.noise, rng, m.layers, st.tex);
+  // Texture strokes in bunches of fine characters. The brush goes in at a stroke's upper
+  // end and lifts as it runs down the flank, bearing down again where the contour turns;
+  // a lead stroke is two or three rows of close-set characters, its followers one dry
+  // row. On the lit left flank they are paler, drier and fewer.
+  const strokes = bunches(p.noise, rng, m.layers, {
+    ...st.tex, ok: (x, y) => p.world.ownerAt(x, y) === form.id && (st.keep?.(x, y) ?? 1) > 0.3,
+  });
   const ts = st.tex.size * 0.62;
+  const [lo, hi] = st.tex.tone;
+  const feetAt: P[] = [];
   for (const t of strokes) {
-    const heavy = rng.chance(t.mid > 0.5 ? 0.42 : 0.18);
-    const tone = Math.min(1, rng.range(st.tex.tone[0], st.tex.tone[1]) * (heavy ? 1.12 : 1));
+    const lit = t.right ? 1 : 0.7;
+    const tone = Math.min(1, lit * (t.lead ? rng.range(lo + 0.55 * (hi - lo), hi) : rng.range(lo, lo + 0.6 * (hi - lo))));
+    const turn = turning(t.path);
+    const down = t.right ? (u: number) => u : (u: number) => 1 - u;
     p.stroke(t.path, {
-      ...base, size: ts, tone, owner: form.id, dry: 0.1, pressMin: 0.45, noi: 0.5, wave: 18, width: heavy ? ts * 2.2 : undefined,
+      ...base, size: ts, tone, owner: form.id,
+      dry: t.lead ? 0.06 : rng.range(0.14, 0.3) + (t.right ? 0 : 0.12),
+      pressMin: 0.45, noi: 0.3, wave: 24,
+      width: t.lead ? ts * rng.range(1.8, 2.8) : undefined,
+      pack: t.lead ? 0.78 : 1,
+      taper: (u) => {
+        const v = down(u);
+        return Math.min(1, 7 * v, 9 * (1 - v)) * (1 - 0.6 * v) * (0.72 + 0.5 * turn(u));
+      },
     }, rng);
+    if (t.lead && t.right) feetAt.push(t.path[t.path.length - 1]);
+    if (t.lead && !t.right) feetAt.push(t.path[0]);
     // The shading under them is broad and thin, a tone rather than a streak.
-    if (st.shade && t.layer <= (st.shade.maxLayer ?? Infinity) && rng.chance(st.shade.share * (t.mid > 0.5 ? 1.5 : 0.6))) {
+    if (st.shade && t.layer <= (st.shade.maxLayer ?? Infinity) && rng.chance(st.shade.share * (t.right ? (t.lead ? 2.2 : 1.2) : 0.3))) {
       p.wash(t.path, Ch.Ink, st.shade.amount * 0.55 * rng.range(0.6, 1.2), st.shade.radius * 1.8, st.depth, form.id);
     }
   }
+  if (st.moss) mossDots(p, rng, m, form, st, feetAt);
+}
+
+/**
+ * Moss dots (苔點): small, dense clusters of 苔 set just inside the ridge, in twos and
+ * threes, thicker toward the top, and a few at the lower ends of the texture bunches.
+ */
+function mossDots(p: Painter, rng: Rng, m: Mount, form: Form, st: MountStyle, feetAt: readonly P[]): void {
+  const s: Stroke = {
+    element: 'moss', part: 'moss', depth: st.depth, chars: () => '苔', keep: st.keep, blur: st.blur,
+    size: st.line.size, tone: 1, owner: form.id, pack: 0.4, jitter: 30,
+  };
+  const dot = (x: number, y: number) => {
+    const sz = st.line.size * rng.range(0.8, 1.05);
+    const k = 2 + rng.int(3);
+    for (let q = 0; q < k; q++) {
+      p.put(s, rng, x + rng.range(-0.45, 0.45) * sz, y + rng.range(-0.35, 0.35) * sz, sz, rng.range(0.85, 1), 0);
+    }
+  };
+  const ridge = m.layers[0];
+  const N = ridge.length;
+  let top = Infinity;
+  for (const q of ridge) top = Math.min(top, q[1]);
+  const span = Math.max(1e-6, m.base - top);
+  let placed = 0;
+  for (let tries = 0; placed < (st.moss ?? 0) && tries < (st.moss ?? 0) * 12; tries++) {
+    const j = 2 + rng.int(N - 4);
+    if (!rng.chance(1 - 0.8 * clamp((ridge[j][1] - top) / span))) continue;
+    const n = 1 + rng.int(3);
+    for (let g = 0; g < n; g++) {
+      const jj = clamp(j + g * (2 + rng.int(3)), 1, N - 2);
+      const tx = ridge[jj + 1][0] - ridge[jj - 1][0];
+      const ty = ridge[jj + 1][1] - ridge[jj - 1][1];
+      const l = Math.hypot(tx, ty) || 1;
+      const inset = rng.range(0.0022, 0.006);
+      dot(ridge[jj][0] - (ty / l) * inset, ridge[jj][1] + (tx / l) * inset);
+    }
+    placed++;
+  }
+  for (const f of feetAt) if (rng.chance(0.3)) dot(f[0], f[1]);
 }

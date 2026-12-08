@@ -184,8 +184,22 @@ function waterSpan(poly: readonly P[], y: number, x: number): [number, number] |
  */
 function mistFade(vn: ValueNoise, y0: number, y1: number, salt: number, amp = 1): Keep {
   return (x, y) => {
-    const n = 0.1 * (vn.noise(x * 3.5 + salt, salt * 0.7) - 0.47) + 0.04 * (vn.noise(x * 13 + salt * 2.3, salt + 0.5) - 0.47);
+    // Value noise has a spread of about 0.1, so the edge wanders by about 0.035 (times amp);
+    // the second term varies with height too, so it breaks into lobes rather than teeth.
+    const n = 0.3 * (vn.noise(x * 3 + salt, salt * 0.7) - 0.47) + 0.18 * (vn.noise(x * 7 + salt * 2.3, y * 5 + salt) - 0.47);
     return 1 - smoothstep(y0, y1, y + amp * n);
+  };
+}
+
+/**
+ * A mist fade that has always finished by the form's feet: the skirt below them is there
+ * only to overlap the form in front, and must never show as an edge of its own.
+ */
+function sunk(vn: ValueNoise, m: Mount, keep: Keep, w = 0.08): Keep {
+  const salt = m.cx * 17.3;
+  return (x, y) => {
+    const lift = Math.max(0, 0.3 * (vn.noise(x * 4 + salt, salt * 0.3) - 0.42));
+    return keep(x, y) * (1 - smoothstep(m.base - w - lift, m.base - 0.004 - lift, y));
   };
 }
 
@@ -233,7 +247,7 @@ function layout(world: World, vn: ValueNoise, r: Rng): Layout {
   let apexI = 0;
   for (let i = 1; i < L0.length; i++) if (L0[i][1] < L0[apexI][1]) apexI = i;
   const apexY = L0[apexI][1];
-  const summit = hill(world, 'summit', sm, D.summit, mistFade(vn, 0.72, 0.9, 1.3), {
+  const summit = hill(world, 'summit', sm, D.summit, sunk(vn, sm, mistFade(vn, 0.74, 0.86, 1.3)), {
     top: apexY, bottom: sm.base, rock: 0.5, earth: 0.45, ink: 0.08,
   });
 
@@ -276,28 +290,30 @@ function layout(world: World, vn: ValueNoise, r: Rng): Layout {
     return 1 - k * (1 - smoothstep(h * 0.8, h * 2.6 + 0.004, Math.abs(x - fallX(y))));
   });
 
+  const shL = mountain(vn, r, {
+    cx: 0.29 + r.range(-0.03, 0.03), base: 0.88, wid: 0.36, hei: r.range(0.33, 0.38), seed: seed(),
+    layers: 8, reso: 60, pow: 1.1, amp: 0.6, apex: r.range(-0.25, 0.1), skirt: 0.06,
+  });
+  const shR = mountain(vn, r, {
+    cx: 0.72 + r.range(-0.03, 0.03), base: 0.9, wid: 0.36, hei: r.range(0.29, 0.34), seed: seed(),
+    layers: 8, reso: 60, pow: 1.1, amp: 0.6, apex: r.range(-0.1, 0.25), skirt: 0.06,
+  });
   const shoulders = [
-    hill(world, 'shoulder-l', mountain(vn, r, {
-      cx: 0.29 + r.range(-0.03, 0.03), base: 0.88, wid: 0.36, hei: r.range(0.33, 0.38), seed: seed(),
-      layers: 8, reso: 60, pow: 1.1, amp: 0.6, apex: r.range(-0.25, 0.1), skirt: 0.06,
-    }), D.shoulder, mistFade(vn, 0.78, 0.94, 2.2, 1.6), { top: 0.5, bottom: 0.88, rock: 0.45, earth: 0.45, ink: 0.06 }),
-    hill(world, 'shoulder-r', mountain(vn, r, {
-      cx: 0.72 + r.range(-0.03, 0.03), base: 0.9, wid: 0.36, hei: r.range(0.29, 0.34), seed: seed(),
-      layers: 8, reso: 60, pow: 1.1, amp: 0.6, apex: r.range(-0.1, 0.25), skirt: 0.06,
-    }), D.shoulder + 0.01, mistFade(vn, 0.82, 0.95, 3.1, 1.6), { top: 0.56, bottom: 0.9, rock: 0.45, earth: 0.45, ink: 0.06 }),
+    hill(world, 'shoulder-l', shL, D.shoulder, sunk(vn, shL, mistFade(vn, 0.8, 0.9, 2.2, 1.6)), { top: 0.5, bottom: 0.88, rock: 0.45, earth: 0.45, ink: 0.06 }),
+    hill(world, 'shoulder-r', shR, D.shoulder + 0.01, sunk(vn, shR, mistFade(vn, 0.84, 0.92, 3.1, 1.6)), { top: 0.56, bottom: 0.9, rock: 0.45, earth: 0.45, ink: 0.06 }),
   ];
 
   const foothills: Hill[] = [];
   const nF = 3 + r.int(2);
   for (let j = 0; j < nF; j++) {
-    const base = r.range(0.97, 0.99);
+    const base = r.range(0.95, 1.01);
     const m = mountain(vn, r, {
       cx: -0.05 + (1.1 * (j + r.range(0.3, 0.7))) / nF, base, wid: r.range(0.3, 0.42), hei: r.range(0.13, 0.18), seed: seed(),
       layers: 6, reso: 50, pow: 1, amp: 0.7, apex: r.range(-0.3, 0.3), skirt: 0.05,
     });
     // Each foothill sinks into the mist at its own height (from noise, not the layout's stream).
-    const sink = 0.07 * (vn.noise(j * 3.7, 11.3) - 0.5);
-    foothills.push(hill(world, `foothill-${j}`, m, D.foothill + 0.006 * r.int(5) + 0.001 * j, mistFade(vn, 0.9 + sink, 1.0 + sink, 5 + j, 1.8), {
+    const sink = clamp(0.5 * (vn.noise(j * 3.7, 11.3) - 0.47), -0.06, 0.06);
+    foothills.push(hill(world, `foothill-${j}`, m, D.foothill + 0.006 * r.int(5) + 0.001 * j, sunk(vn, m, mistFade(vn, 0.92 + sink, 0.99 + sink, 5 + j, 1.8), 0.07), {
       top: base - m.hei, bottom: base, rock: 0.35, earth: 0.5, ink: 0.05,
     }));
   }
@@ -312,7 +328,7 @@ function layout(world: World, vn: ValueNoise, r: Rng): Layout {
         apex: r.range(-0.3, 0.3), skirt: 0.02,
       });
       const L = m.layers[0];
-      return hill(world, 'far', m, depth + 0.004 * rank, fade, {
+      return hill(world, 'far', m, depth + 0.004 * rank, sunk(vn, m, fade, 0.05), {
         top: s.top, bottom: base, cool: 0.12,
         inkAt: (x, y) => {
           const ry = ridgeAt(L, x);
@@ -589,8 +605,9 @@ function paint(p: Painter, L: Layout, rng: (label: string) => Rng, fallBottom: n
       paintMount(p, r, h.m, h.form, {
         element: 'cliff', part: 'foreground-rock', depth: h.depth, chars: chooser('cliff', 0.55),
         line: { size: 0.0036, tone: 0.95, width: 0.008 },
-        tex: { n: 70, len: 0.15, dis: flanks(0.15, 0.3), size: 0.0032, tone: [0.6, 1] },
+        tex: { n: 18, len: 0.2, dis: flanks(0.1, 0.38), size: 0.0032, tone: [0.55, 1] },
         shade: { share: 0.5, amount: 0.05, radius: 0.008 },
+        moss: 6,
       });
     }
   }
@@ -600,8 +617,9 @@ function paint(p: Painter, L: Layout, rng: (label: string) => Rng, fallBottom: n
       paintMount(p, r, h.m, h.form, {
         element: 'cliff', part: 'bank', depth: h.depth, chars: chooser('cliff', 0.5),
         line: { size: 0.0028, tone: 0.92, width: 0.0052 },
-        tex: { n: 14, len: 0.15, dis: flanks(0.15, 0.3), size: 0.0026, tone: [0.55, 0.95] },
+        tex: { n: 5, len: 0.2, dis: flanks(0.1, 0.38), size: 0.0026, tone: [0.5, 0.95] },
         shade: { share: 0.5, amount: 0.04, radius: 0.005 },
+        moss: 2,
       });
     }
     for (const h of L.nearBanks) {
@@ -616,11 +634,12 @@ function paint(p: Painter, L: Layout, rng: (label: string) => Rng, fallBottom: n
         element: 'cliff', part: 'bank', depth: h.depth, chars: chooser('cliff', 0.55), keep: h.keep,
         line: { size: lerp(0.0026, 0.0031, t), tone: lerp(0.88, 0.95, t), width: lerp(0.0046, 0.0062, t) },
         tex: {
-          n: Math.max(10, Math.round(lerp(26, 48, t) * Math.min(1.4, (u1 - u0) * h.m.wid / 0.35))), len: 0.25,
+          n: Math.max(4, Math.round(lerp(8, 15, t) * Math.min(1.4, (u1 - u0) * h.m.wid / 0.35))), len: 0.28,
           dis: (rr) => rr.range(u0, u1), size: lerp(0.0024, 0.0029, t), tone: [0.5, 0.9],
         },
         foot: { size: lerp(0.0026, 0.0031, t), tone: 0.6, scale: lerp(0.8, 1, t) },
         shade: { share: 0.3, amount: 0.03, radius: 0.007, maxLayer: 2.5 },
+        moss: 3,
       });
     }
   }
@@ -647,9 +666,10 @@ function paint(p: Painter, L: Layout, rng: (label: string) => Rng, fallBottom: n
       paintMount(p, r, h.m, h.form, {
         element: 'cliff', part: 'bank', depth: h.depth, chars: chooser('cliff', 0.55), keep: h.keep,
         line: { size: 0.0027, tone: 0.9, width: 0.0048 },
-        tex: { n: 28, len: 0.3, size: 0.0025, tone: [0.45, 0.85] },
+        tex: { n: 9, len: 0.3, size: 0.0025, tone: [0.45, 0.9] },
         foot: { size: 0.0028, tone: 0.55, scale: 0.8 },
         shade: { share: 0.4, amount: 0.035, radius: 0.006 },
+        moss: 3,
       });
     }
   }
@@ -663,9 +683,10 @@ function paint(p: Painter, L: Layout, rng: (label: string) => Rng, fallBottom: n
       paintMount(p, r, h.m, h.form, {
         element: 'mountain', part: 'main-peak', depth: h.depth, chars: peak, keep: h.keep,
         line: { size: 0.0027, tone: 0.85, width: 0.005 },
-        tex: { n: 55, size: 0.0025, tone: [0.5, 0.9] },
+        tex: { n: 12, len: 0.22, size: 0.0025, tone: [0.5, 0.95] },
         foot: { size: 0.0026, tone: 0.5, scale: 0.8 },
         shade: { share: 0.35, amount: 0.035, radius: 0.006 },
+        moss: 4,
       });
     });
   }
@@ -673,14 +694,15 @@ function paint(p: Painter, L: Layout, rng: (label: string) => Rng, fallBottom: n
     const r = rng('shoulders');
     L.shoulders.forEach((h, j) => {
       vegetate(p, r, h, {
-        rim: 0.08, top: 0.03, scale: 1, salt: 11 + j, avoid: heroP,
+        rim: 0.08, top: 0.015, scale: 1, salt: 11 + j, avoid: heroP,
         style: { part: 'grove', depth: h.depth, size: 0.0022, tone: 0.8, keep: h.keep },
       });
       paintMount(p, r, h.m, h.form, {
         element: 'mountain', part: 'main-peak', depth: h.depth, chars: peak, keep: h.keep,
         line: { size: 0.0028, tone: 0.9, width: 0.0058 },
-        tex: { n: 120, size: 0.0025, tone: [0.55, 0.95] },
+        tex: { n: 24, len: 0.24, size: 0.0025, tone: [0.55, 1] },
         shade: { share: 0.35, amount: 0.04, radius: 0.006 },
+        moss: 8,
       });
     });
   }
@@ -691,16 +713,35 @@ function paint(p: Painter, L: Layout, rng: (label: string) => Rng, fallBottom: n
   {
     const r = rng('summit');
     vegetate(p, r, L.summit, {
-      rim: 0.1, top: 0.05, scale: 1.2, salt: 21, avoid: heroP,
+      rim: 0.1, top: 0.02, scale: 1.2, salt: 21, avoid: heroP,
       style: { part: 'grove', depth: D.summit, size: 0.0022, tone: 0.85, keep: L.summit.keep },
     });
     paintMount(p, r, L.summit.m, L.summit.form, {
       element: 'mountain', part: 'main-peak', depth: D.summit, chars: peak, keep: L.summit.keep,
       line: { size: 0.0029, tone: 0.95, width: 0.0068 },
-      tex: { n: 280, size: 0.0026, tone: [0.6, 1] },
+      tex: { n: 50, len: 0.26, size: 0.0026, tone: [0.6, 1] },
       shade: { share: 0.35, amount: 0.05, radius: 0.006 },
+      moss: 22,
       blur: 0.1,
     });
+  }
+  // A few tree tops standing out of the mist below the massif, their trunks giving out
+  // before they reach the ground, so the bottom of the mist band is no straight edge.
+  {
+    const r = rng('mist-trees');
+    const n = 3 + r.int(3);
+    for (let k = 0; k < n; k++) {
+      const x = r.range(0.06, 0.94);
+      const yb = r.range(0.985, 1.05);
+      const tone = r.range(0.42, 0.62);
+      const m = 2 + r.int(3);
+      for (let q = 0; q < m; q++) {
+        const hei = r.range(0.026, 0.044);
+        const ty = yb + r.range(-0.004, 0.006);
+        const keep = (_x: number, y: number) => 1 - smoothstep(ty - 0.7 * hei, ty - 0.15 * hei, y);
+        groveTree(p, r, x + r.range(-0.025, 0.025), ty, hei, { part: 'grove', depth: D.mist1 - 0.03, size: 0.0024, tone, keep });
+      }
+    }
   }
   {
     const r = rng('far');
