@@ -7,6 +7,6 @@
     "build": "node scripts/build-site.mjs"
   },
   "engines": {
-    "node": ">=22"
+    "node": "22.x"
   }
 }
