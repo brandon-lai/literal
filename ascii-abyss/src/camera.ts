@@ -4,7 +4,7 @@ import type { Pose } from './render/stage';
 /*
  * The record take, 20 s, PRD page 7:
  *   0–4 s    fly forward into the cloud; glyphs stream past
- *   4–10 s   a slow arc around it; still chaos
+ *   4–10 s   a slow arc through the cloud, then out; still chaos
  *   10–13 s  ease into the key view, lock at 11 s and hold
  *   13–18 s  a slow orbit off-axis; the picture shears into streaks
  *   18–20 s  back toward alignment, so the last frame runs into the first

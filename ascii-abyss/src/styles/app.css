@@ -1,3 +1,6 @@
+/* Hallmark · ASCII Abyss · mode: experience · surface: absolute, the PRD's #000 void under a glyph cloud */
+/* Hallmark · waive 7b · the void is the PRD's pure #000 background, which the glyph cloud's additive glow and fog fade into · the abyss must read as true black on OLED phones, and the Reel frame is that same black */
+/* Hallmark · waive 22 · --void in tokens.css is the PRD's #000 background, the black the glyph cloud fades into · the abyss and the Reel frame must be true black, so this one neutral cannot carry the smoke tint */
 /* ASCII Abyss: the few things that float over the void. Tokens live in tokens.css. */
 *,
 *::before,
@@ -33,6 +36,10 @@ h3,
 p,
 ul {
   margin: 0;
+}
+h1,
+h2 {
+  text-wrap: balance;
 }
 ::selection {
   background: var(--selection);
@@ -118,7 +125,7 @@ svg {
   z-index: var(--z-ui);
   top: max(var(--space-md), env(safe-area-inset-top));
   left: max(var(--space-md), env(safe-area-inset-left));
-  max-width: min(22rem, calc(100vw - 2 * var(--space-md) - 9rem));
+  max-width: min(22rem, 100% - 2 * var(--space-md) - 9rem);
   padding: var(--space-sm) var(--space-md);
   pointer-events: none;
 }
@@ -158,6 +165,9 @@ svg {
   border-radius: 50%;
   background: var(--control-disabled);
 }
+.readout:has([data-readout]:empty) {
+  visibility: hidden;
+}
 [data-aligned='true'] .readout {
   color: var(--aligned);
 }
@@ -178,7 +188,7 @@ svg {
   align-items: center;
   gap: var(--space-2xs);
   width: max-content;
-  max-width: calc(100vw - 2 * var(--space-md));
+  max-width: calc(100% - 2 * var(--space-md));
   padding: var(--space-xs);
   background: var(--plate);
   border: 1px solid transparent;
@@ -280,7 +290,7 @@ svg {
 }
 .glyph-toggle .glyph-zi,
 .glyph-toggle[aria-pressed='true'] .glyph-a {
-  color: var(--control-disabled);
+  color: var(--on-plate-off);
 }
 .glyph-toggle[aria-pressed='true'] .glyph-zi {
   color: var(--on-plate);
@@ -317,7 +327,7 @@ svg {
   bottom: calc(max(var(--space-md), env(safe-area-inset-bottom)) + 64px);
   translate: -50% 0;
   width: max-content;
-  max-width: calc(100vw - 2 * var(--space-md));
+  max-width: calc(100% - 2 * var(--space-md));
   padding: var(--space-xs) var(--space-md);
   font-size: var(--text-micro);
   color: var(--on-plate-muted);
@@ -336,7 +346,7 @@ svg {
   top: calc(max(var(--space-md), env(safe-area-inset-top)) + 64px);
   translate: -50% 0;
   width: max-content;
-  max-width: min(32rem, calc(100vw - 2 * var(--space-md)));
+  max-width: min(32rem, 100% - 2 * var(--space-md));
   padding: var(--space-sm) var(--space-md);
   font-size: var(--text-label);
   color: var(--on-plate);
@@ -348,7 +358,12 @@ svg {
   text-wrap: pretty;
   transition:
     opacity var(--dur-notice) var(--ease-out),
-    translate var(--dur-notice) var(--ease-out);
+    translate var(--dur-notice) var(--ease-out),
+    display var(--dur-notice) var(--ease-out) allow-discrete;
+}
+.notice[hidden] {
+  opacity: 0;
+  transition-duration: var(--dur-fast);
 }
 @starting-style {
   .notice {
@@ -389,7 +404,7 @@ svg {
 
 /* ------------------------------------------------------------------ About */
 .sheet {
-  width: min(36rem, calc(100vw - 2 * var(--space-md)));
+  width: min(36rem, 100% - 2 * var(--space-md));
   max-height: min(44rem, calc(100dvh - 2 * var(--space-md)));
   padding: 0;
   color: var(--on-sheet);
@@ -400,14 +415,25 @@ svg {
   overflow: auto;
   overscroll-behavior: contain;
 }
+.sheet,
+.sheet::backdrop {
+  opacity: 0;
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    display var(--dur-fast) var(--ease-out) allow-discrete,
+    overlay var(--dur-fast) var(--ease-out) allow-discrete;
+}
 .sheet::backdrop {
   background: var(--backdrop);
 }
-.sheet[open] {
-  transition: opacity var(--dur-enter) var(--ease-out);
+.sheet[open],
+.sheet[open]::backdrop {
+  opacity: 1;
+  transition-duration: var(--dur-enter);
 }
 @starting-style {
-  .sheet[open] {
+  .sheet[open],
+  .sheet[open]::backdrop {
     opacity: 0;
   }
 }
@@ -457,6 +483,7 @@ svg {
   color: var(--link);
   text-decoration-thickness: 1px;
   text-underline-offset: 0.2em;
+  transition: color var(--dur-fast) var(--ease-out);
 }
 @media (hover: hover) {
   .sheet a:hover {
@@ -537,7 +564,7 @@ svg {
   max-width: 100%;
   object-fit: contain;
   border-radius: var(--radius-control);
-  outline: 1px solid oklch(100% 0 0 / 0.1);
+  outline: 1px solid var(--image-outline);
   outline-offset: -1px;
 }
 .fallback-text {

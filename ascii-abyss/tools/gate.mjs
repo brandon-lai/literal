@@ -19,6 +19,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { launch, RENDERER, sleep } from './cdp.mjs';
+import { decodePng } from './png.mjs';
 
 const [, , CHECK = 'all', BASE = 'http://127.0.0.1:5230/', OUT = '/tmp/abyss-gate'] = process.argv;
 const url = (query = '') => new URL(query, BASE).href;
@@ -89,6 +90,22 @@ const CELLS = `(() => {
   }
   return Array.from(sum, (s, i) => s / n[i]);
 })()`;
+
+/** A PNG file averaged into the same 160x220 luma cells as CELLS. */
+function pngCells(path) {
+  const { width: w, height: h, channels: ch, data } = decodePng(readFileSync(path));
+  const C = 160, R = 220, sum = new Float64Array(C * R), n = new Float64Array(C * R);
+  for (let y = 0; y < h; y++) {
+    const r = Math.floor((y * R) / h);
+    for (let x = 0; x < w; x++) {
+      const c = Math.floor((x * C) / w), o = (y * w + x) * ch;
+      sum[r * C + c] += (0.2126 * data[o] + 0.7152 * data[o + 1] + 0.0722 * data[o + 2]) / 255;
+      n[r * C + c]++;
+    }
+  }
+  return Array.from(sum, (s, i) => s / n[i]);
+}
+const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
 
 /** The current picture's source, 160x220 luma 0..1. */
 const SOURCE = `new Promise((res) => {
@@ -225,6 +242,34 @@ async function record() {
         const t0 = await b.eval('__abyss.renderAt(0)');
         const t20 = await b.eval('__abyss.renderAt(20)');
         check('record: the take loops (t=20 draws t=0)', t0 === t20, t20);
+        // The seam in pixels: 20 s against 0 s, and the step from the take's last 60 fps frame
+        // into its first against ordinary one-frame steps elsewhere in the take.
+        await b.eval(`(__abyss.renderAt(0), ${DIFF(true)})`);
+        const same = await b.eval(`(__abyss.renderAt(20), ${DIFF(false)})`);
+        check('record: frames 20 s and 0 s differ in no pixel', same.max === 0, `max difference ${same.max}/255`);
+        const step = async (t) => {
+          await b.eval(`(__abyss.renderAt(${t}), ${DIFF(true)})`);
+          return b.eval(`(__abyss.renderAt(${t + 1 / 60}), ${DIFF(false)})`);
+        };
+        const seam = await step(20 - 1 / 60);
+        const ordinary = [];
+        for (const t of [0.5, 2, 5, 8, 16, 18.5]) ordinary.push((await step(t)).mean);
+        check(
+          'record: across the seam (19.98 s into 0 s) the picture moves like any other frame',
+          seam.mean <= Math.max(...ordinary),
+          `seam mean ${round(seam.mean, 3)}/255; ordinary steps ${ordinary.map((v) => round(v, 3)).join(', ')}`,
+        );
+        const loop = [
+          ['19_983s', 20 - 1 / 60],
+          ['20s', 20],
+          ['00s', 0],
+          ['00_017s', 1 / 60],
+        ];
+        for (const [name, t] of loop) {
+          await b.eval(`__abyss.renderAt(${t})`);
+          await b.shot(join(OUT, 'frames', `loop-${name}.png`));
+        }
+        execFileSync('node', [new URL('./sheet.mjs', import.meta.url).pathname, join(OUT, 'frames', 'loop.png'), '270', '4', ...loop.map(([n]) => join(OUT, 'frames', `loop-${n}.png`))]);
         // The same frames from a second browser.
         const b2 = await launch({ width: vw, height: vh, dpr });
         try {
@@ -264,7 +309,7 @@ async function key() {
     check('key: K lines the letters up on a 390 px phone', ms >= 0, `${ms} ms to the key view`);
     await sleep(400);
     await b.shot(join(OUT, 'key', 'dial-390.png'));
-    await click(b, '[data-picture=tree]');
+    await click(b, 'button[data-picture=tree]');
     await until(b, `document.documentElement.dataset.picture === 'tree'`, 5000);
     await sleep(1200);
     check('key: the tree button switches the picture and stays aligned', (await b.eval(`document.documentElement.dataset.aligned`)) === 'true');
@@ -585,13 +630,22 @@ async function reel() {
       if (p.state === 'completed') done = p;
     });
     await b.goto(url('?seed=gate'));
-    const t0 = Date.now();
+    // A first export, stopped after 1.5 s, for the capture of the button mid-recording. A
+    // screenshot stalls the page, so it never runs during the take that is checked.
     await click(b, '[data-action=export]');
     await sleep(1500);
     const during = await b.eval(`({ label: document.querySelector('[data-action=export] [data-label]').textContent, progress: document.querySelector('[data-progress]').textContent, exporting: document.documentElement.dataset.exporting, buffer: [document.querySelector('#abyss').width, document.querySelector('#abyss').height] })`);
     check('reel: the export button records at 1080x1920 and shows its progress', during.exporting === 'true' && during.buffer[0] === 1080 && during.buffer[1] === 1920 && /Stop/.test(during.label), JSON.stringify(during));
     await b.shot(join(dir, 'recording.png'));
-    const waited = await until(b, '__abyss.lastReel !== null', 40_000, 250);
+    await click(b, '[data-action=export]');
+    await until(b, `document.documentElement.dataset.exporting === 'false'`, 5000);
+    await sleep(500);
+    const stopped = await b.eval(`document.querySelector('#notice').textContent`);
+    check('reel: Stop ends a recording and saves nothing', /Nothing was saved/.test(stopped) && !readdirSync(dir).some((f) => f.endsWith('.webm')), stopped);
+    // The take that is checked: one click, then nothing touches the page but a slow poll.
+    const t0 = Date.now();
+    await click(b, '[data-action=export]');
+    const waited = await until(b, '__abyss.lastReel !== null', 40_000, 1000);
     const wall = (Date.now() - t0) / 1000;
     await until(b, 'true', 100);
     for (let i = 0; i < 40 && !done; i++) await sleep(250);
@@ -615,6 +669,41 @@ async function reel() {
       }
       execFileSync('ffmpeg', ['-v', 'error', '-y', '-ss', '12', '-i', path, '-frames:v', '1', join(dir, 'frame-12s.png')]);
       execFileSync('ffmpeg', ['-v', 'error', '-y', '-ss', '2', '-i', path, '-frames:v', '1', join(dir, 'frame-2s.png')]);
+      // The loop in the file itself: its last frame against its first.
+      execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', path, '-frames:v', '1', join(dir, 'first.png')]);
+      execFileSync('ffmpeg', ['-v', 'error', '-y', '-sseof', '-0.3', '-i', path, '-update', '1', join(dir, 'last.png')]);
+      execFileSync('node', [new URL('./sheet.mjs', import.meta.url).pathname, join(dir, 'loop.png'), '270', '2', join(dir, 'last.png'), join(dir, 'first.png')]);
+      // The file opens on the take's first frame, not on black or a fade: its first frame
+      // against renderAt(0) of the same seed, in 160x220 luma cells.
+      const rb = await launch({ width: 540, height: 960, dpr: 2 });
+      let ref;
+      try {
+        await rb.goto(url('?record=1&frame=reel&seed=gate'));
+        await until(rb, `document.documentElement.dataset.ready === 'true'`, 15_000);
+        ref = await rb.eval(`(__abyss.renderAt(0), ${CELLS})`);
+      } finally {
+        await rb.close();
+      }
+      const head = pngCells(join(dir, 'first.png'));
+      const ratio = mean(head) / mean(ref);
+      const r0 = pearson(head, ref);
+      check("reel: the file opens on the take's first frame (no black, no fade-in)", ratio > 0.9 && ratio < 1.1 && r0 > 0.9, `first-frame luma ${round(mean(head) * 255, 2)} vs renderAt(0) ${round(mean(ref) * 255, 2)} (ratio ${round(ratio, 3)}); cell correlation ${round(r0, 3)}`);
+      const pts = execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts_time', '-of', 'csv=p=0', path], { encoding: 'utf8' })
+        .trim()
+        .split('\n')
+        .map((l) => Number(l.split(',')[0]))
+        .filter(Number.isFinite)
+        .sort((x, y) => x - y);
+      const gaps = pts.slice(1).map((v, i) => v - pts[i]);
+      // A dropped frame shows as a 33 ms step; timestamp jitter alone reaches about 26 ms.
+      const dropped = gaps.filter((g) => g > 0.028).length;
+      const worstGap = Math.max(...gaps);
+      const opening = Math.max(...gaps.filter((_, i) => pts[i] < 1));
+      check(
+        'reel: smooth: at most 3 dropped frames, none in the first second',
+        dropped <= 3 && worstGap < 0.04 && opening < 0.028,
+        `${pts.length} frames; ${dropped} steps over 28 ms; worst ${round(worstGap * 1000, 0)} ms, worst in the first second ${round(opening * 1000, 0)} ms`,
+      );
       const detail = `${v.width}x${v.height} ${v.codec_name}, ${round(duration, 2)} s in the container, ${count} frames (${round(count / duration, 1)} fps), ${(statSync(path).size / 1e6).toFixed(1)} MB`;
       check('reel: the file is 1080x1920', v.width === 1080 && v.height === 1920, detail);
       check('reel: it lasts about as long as the take', Math.abs(duration - 20) < 0.6, detail);
@@ -636,6 +725,14 @@ async function input() {
     await gpuCheck(b, 'input');
     await b.goto(url('?seed=gate'));
     await sleep(800);
+    // A click anywhere but a picture button leaves the cloud alone (the root element once
+    // matched the picture buttons' selector, and every click rebuilt the cloud).
+    await b.eval('window.__rebuilt = __abyss.lastRebuild');
+    await click(b, '#viewport');
+    await click(b, '[data-action=motion]');
+    await click(b, '[data-action=motion]');
+    await sleep(300);
+    check('input: clicks on the scene and the controls never rebuild the cloud', await b.eval('__abyss.lastRebuild === window.__rebuilt'));
     const pose = () => b.eval('__abyss.pose()');
     const p0 = await pose();
     await drag(b, [700, 450], [900, 380]);
@@ -683,17 +780,17 @@ async function input() {
     const pulled = await until(b, `document.documentElement.dataset.aligned === 'true'`, 4000);
     check('input: a small drag off the key is pulled back into line', Math.abs(nudged.yaw) > 0.5 && pulled >= 0, `released at yaw ${round(nudged.yaw, 2)}°, aligned again after ${pulled} ms`);
     // Pictures.
-    await click(b, '[data-picture=tree]');
+    await click(b, 'button[data-picture=tree]');
     await until(b, `document.documentElement.dataset.picture === 'tree'`, 5000);
-    check('input: Tree switches the picture', (await b.eval(`[document.documentElement.dataset.picture, document.querySelector('[data-picture=tree]').getAttribute('aria-pressed')].join()`)) === 'tree,true');
-    await click(b, '[data-picture=dial]');
+    check('input: Tree switches the picture', (await b.eval(`[document.documentElement.dataset.picture, document.querySelector('button[data-picture=tree]').getAttribute('aria-pressed')].join()`)) === 'tree,true');
+    await click(b, 'button[data-picture=dial]');
     await until(b, `document.documentElement.dataset.picture === 'dial'`, 5000);
     check('input: Dial switches back', (await b.eval(`document.documentElement.dataset.picture`)) === 'dial');
     // Yours opens a file chooser; answer it with a real file.
     await b.send('Page.setInterceptFileChooserDialog', { enabled: true });
     let chooser = null;
     b.on('Page.fileChooserOpened', (p) => (chooser = p));
-    await click(b, '[data-picture=yours]');
+    await click(b, 'button[data-picture=yours]');
     for (let i = 0; i < 40 && !chooser; i++) await sleep(100);
     check('input: Yours opens a file chooser', !!chooser, chooser ? `mode ${chooser.mode}` : 'none');
     if (chooser) {
@@ -713,7 +810,7 @@ async function input() {
     await sleep(500);
     await b.shot(join(OUT, 'input', 'cjk-yours.png'));
     check('input: the 字 button writes the picture in Chinese characters', cjk >= 0, `${cjk} ms; pressed ${await b.eval(`document.querySelector('[data-action=glyphs]').getAttribute('aria-pressed')`)}`);
-    await click(b, '[data-picture=dial]');
+    await click(b, 'button[data-picture=dial]');
     await until(b, `document.documentElement.dataset.picture === 'dial'`, 5000);
     await sleep(700);
     await b.shot(join(OUT, 'input', 'cjk-dial.png'));
@@ -886,7 +983,7 @@ async function network() {
     await sleep(1500);
     await drag(b, [700, 450], [800, 420]);
     await b.mouse('mouseWheel', 720, 450, { deltaX: 0, deltaY: -480 });
-    await click(b, '[data-picture=tree]');
+    await click(b, 'button[data-picture=tree]');
     await sleep(800);
     await click(b, '[data-action=glyphs]');
     await until(b, `document.documentElement.dataset.glyphs === 'cjk'`, 8000);
