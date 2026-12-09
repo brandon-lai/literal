@@ -9,7 +9,7 @@ import { isKey, KEY, Orbit } from './orbit';
 import { hashString } from './rng';
 import { Stage, type Look, type Pose } from './render/stage';
 import { buildStrays, tintStrays, type Strays } from './render/strays';
-import { exportReel, reelSupport, type ReelJob } from './reel';
+import { exportReel, reelSupport, type ReelJob, type ReelResult } from './reel';
 import { describe, PICTURES, spokenFor, type PictureKey } from './ui/describe';
 import { fitFrame, pictureBounds } from './ui/fit';
 
@@ -138,12 +138,19 @@ async function boot(): Promise<void> {
   let reelJob: ReelJob | null = null;
   let reelSecond = -1;
   const progress = $('[data-progress]');
+  const railEl = $('.rail');
   function measure(): void {
     if (REEL || exporting) {
       const dpr = window.devicePixelRatio || 1;
-      const k = Math.min(1, innerWidth / (REEL_W / dpr), innerHeight / (REEL_H / dpr));
+      // An export keeps the rail up for Stop, so its preview is centred in the room above it,
+      // with the same 8 px gap at the top as above the rail.
+      const clear = exporting && !REEL ? Math.max(0, Math.round(innerHeight - railEl.getBoundingClientRect().top) + 8) : 0;
+      const gap = clear ? 8 : 0;
+      const k = Math.min(1, innerWidth / (REEL_W / dpr), (innerHeight - clear - gap) / (REEL_H / dpr));
       canvas.style.width = `${(REEL_W / dpr) * k}px`;
       canvas.style.height = `${(REEL_H / dpr) * k}px`;
+      canvas.style.marginTop = gap ? `${gap}px` : '';
+      canvas.style.marginBottom = clear ? `${clear}px` : '';
       size.w = REEL_W;
       size.h = REEL_H;
     } else {
@@ -151,6 +158,8 @@ async function boot(): Promise<void> {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       canvas.style.width = '';
       canvas.style.height = '';
+      canvas.style.marginTop = '';
+      canvas.style.marginBottom = '';
       size.w = Math.max(1, Math.round(r.width * dpr));
       size.h = Math.max(1, Math.round(r.height * dpr));
     }
@@ -762,7 +771,7 @@ async function boot(): Promise<void> {
     const exportBtn = $<HTMLButtonElement>('[data-action=export]');
     // While the take records it drives the camera, so everything but Stop is out of reach,
     // for the keyboard and screen readers as well as the pointer.
-    const locked = [viewport, ...[...$('.rail').children].filter((e) => e !== exportBtn)] as HTMLElement[];
+    const locked = [viewport, ...[...railEl.children].filter((e) => e !== exportBtn)] as HTMLElement[];
     const support = reelSupport();
     if (!support) {
       exportBtn.disabled = true;
@@ -780,27 +789,36 @@ async function boot(): Promise<void> {
       for (const e of locked) e.inert = true;
       clearError();
       exportBtn.querySelector('[data-label]')!.textContent = 'Stop';
-      measure();
-      frozen = null;
-      stage.arrive = 1;
-      arriveFrom = -1;
-      reelSecond = -1;
-      say('Recording the 20 second take at 1080 by 1920. Keep this tab in front.');
-      // The resize to 1080 × 1920 reallocates every render target. Draw the first frame and
-      // wait for it before the recorder and the clock start, so the file doesn't open on a stall.
-      recordStart = performance.now();
-      draw(recordStart);
-      stage.sync();
-      const job = exportReel(canvas, support);
-      reelJob = job;
-      recordStart = performance.now();
-      wake();
-      const onHide = () => {
-        if (document.hidden) job.cancel('hidden');
-      };
-      document.addEventListener('visibilitychange', onHide);
-      const result = await job.done;
-      document.removeEventListener('visibilitychange', onHide);
+      let result: ReelResult = { ok: false, reason: 'error' };
+      let onHide: (() => void) | null = null;
+      // Whatever throws on the way in (the stream, the recorder, its start), the page is given
+      // back below and the failure is said, rather than left locked with only Stop to press.
+      try {
+        measure();
+        frozen = null;
+        stage.arrive = 1;
+        arriveFrom = -1;
+        reelSecond = -1;
+        say('Recording the 20 second take at 1080 by 1920. Keep this tab in front.');
+        // The resize to 1080 × 1920 reallocates every render target. Draw the first frame and
+        // wait for it before the recorder and the clock start, so the file doesn't open on a stall.
+        recordStart = performance.now();
+        draw(recordStart);
+        stage.sync();
+        const job = exportReel(canvas, support);
+        reelJob = job;
+        recordStart = performance.now();
+        wake();
+        onHide = () => {
+          if (document.hidden) job.cancel('hidden');
+        };
+        document.addEventListener('visibilitychange', onHide);
+        result = await job.done;
+      } catch {
+        /* reported as a failed recording */
+      } finally {
+        if (onHide) document.removeEventListener('visibilitychange', onHide);
+      }
       reelJob = null;
       exporting = false;
       root.dataset.exporting = 'false';

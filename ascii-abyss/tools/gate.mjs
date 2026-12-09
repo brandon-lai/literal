@@ -657,14 +657,21 @@ async function reel() {
       if (p.state === 'completed') done = p;
     });
     await b.goto(url('?seed=gate'));
+    const lockedJs = `[...document.querySelectorAll('.rail > *, #viewport')].filter((e) => !e.matches('[data-action=export]'))`;
+    // A recorder that throws as it starts: the page must come back, with the failure said.
+    await b.eval(`(() => { window.__start = MediaRecorder.prototype.start; MediaRecorder.prototype.start = function () { throw new DOMException('gate', 'NotSupportedError'); }; })()`);
+    await click(b, '[data-action=export]');
+    const back = await until(b, `document.documentElement.dataset.exporting === 'false'`, 5000);
+    const failed = await b.eval(`({ free: ${lockedJs}.every((e) => !e.inert), label: document.querySelector('[data-action=export] [data-label]').textContent, kind: document.querySelector('#notice').dataset.kind, text: document.querySelector('#notice').textContent.trim() })`);
+    await b.eval(`(() => { MediaRecorder.prototype.start = window.__start; })()`);
+    check('reel: a recorder that fails to start gives the controls back and says so', back >= 0 && failed.free && failed.label === 'Export Reel' && failed.kind === 'error' && /recording failed/.test(failed.text), JSON.stringify(failed));
     // A first export, stopped after 1.5 s, for the capture of the button mid-recording. A
     // screenshot stalls the page, so it never runs during the take that is checked.
     await click(b, '[data-action=export]');
     await sleep(1500);
-    const lockedJs = `[...document.querySelectorAll('.rail > *, #viewport')].filter((e) => !e.matches('[data-action=export]'))`;
-    const during = await b.eval(`({ label: document.querySelector('[data-action=export] [data-label]').textContent, progress: document.querySelector('[data-progress]').textContent, exporting: document.documentElement.dataset.exporting, buffer: [document.querySelector('#abyss').width, document.querySelector('#abyss').height], centred: (() => { const r = document.querySelector('#abyss').getBoundingClientRect(); return Math.abs(r.left + r.width / 2 - innerWidth / 2) < 2 && Math.abs(r.top + r.height / 2 - innerHeight / 2) < 2; })(), locked: ${lockedJs}.every((e) => e.inert) })`);
+    const during = await b.eval(`({ label: document.querySelector('[data-action=export] [data-label]').textContent, progress: document.querySelector('[data-progress]').textContent, exporting: document.documentElement.dataset.exporting, buffer: [document.querySelector('#abyss').width, document.querySelector('#abyss').height], centred: (() => { const r = document.querySelector('#abyss').getBoundingClientRect(); const top = document.querySelector('.rail').getBoundingClientRect().top; return Math.abs(r.left + r.width / 2 - innerWidth / 2) < 2 && Math.abs(r.top + r.height / 2 - top / 2) < 2 && r.top >= 7 && r.bottom <= top - 7; })(), locked: ${lockedJs}.every((e) => e.inert) })`);
     check('reel: the export button records at 1080x1920 and shows its progress', during.exporting === 'true' && during.buffer[0] === 1080 && during.buffer[1] === 1920 && /Stop/.test(during.label), JSON.stringify(during));
-    check('reel: while it records the frame is centred and every other control is out of reach', during.centred && during.locked, JSON.stringify({ centred: during.centred, locked: during.locked }));
+    check('reel: while it records the frame is centred above the rail and every other control is out of reach', during.centred && during.locked, JSON.stringify({ centred: during.centred, locked: during.locked }));
     await b.shot(join(dir, 'recording.png'));
     await click(b, '[data-action=export]');
     await until(b, `document.documentElement.dataset.exporting === 'false'`, 5000);

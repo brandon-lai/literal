@@ -335,12 +335,15 @@ each design pass:
   buttons and the glyph toggle, whose pressed state fills like a selected picture and lights
   字 over a dimmed A. Actions do not: Line up, Pause or Play drift and Export or Stop change
   their names instead.
-- Line up has a visible label, because the crosshair alone did not say what it does. Its key
-  is on `aria-keyshortcuts`, and while the scene has keyboard focus the title's hint
-  changes from "Drag to turn" to the keys: arrows turn, + and − fly, K lines up.
-- While a Reel records, every control except Stop is `inert`, the frame is centred as in
-  `?frame=reel`, and the title and readout are hidden; all of it comes back when the
-  recording ends or stops.
+- Line up has a visible label, because the crosshair alone did not say what it does. While
+  the scene has keyboard focus the title's hint changes from "Drag to turn" to the keys:
+  arrows turn, + and − fly, K lines up. These single-key shortcuts work only while the scene
+  has focus (WCAG 2.1.4), so the button carries no `aria-keyshortcuts`, which would
+  advertise K from anywhere; the scene's description lists the keys.
+- While a Reel records, every control except Stop is `inert`, the title and readout are
+  hidden, and the frame is scaled and centred in the room above the rail, so Stop never
+  covers the preview; all of it comes back when the recording ends or stops, or when the
+  recorder fails to start, which is said as an error.
 - Errors keep their place and carry a 44 px Dismiss button, nested like the rail (4 px
   around an 8 px control in a 12 px plate). Dismiss hands focus back to the scene. A
   successful rebuild or a new export clears an error; news fades after 6 s.

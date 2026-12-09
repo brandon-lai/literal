@@ -30,7 +30,16 @@ export function exportReel(canvas: HTMLCanvasElement, support: ReelSupport, bits
   // main-thread timer, and each time that timer runs late a drawn frame is skipped (up to one
   // in six in the gate's runs).
   const stream = canvas.captureStream();
-  const rec = new MediaRecorder(stream, { mimeType: support.mime, videoBitsPerSecond: bitsPerSecond });
+  const release = () => {
+    for (const t of stream.getTracks()) t.stop();
+  };
+  let rec: MediaRecorder;
+  try {
+    rec = new MediaRecorder(stream, { mimeType: support.mime, videoBitsPerSecond: bitsPerSecond });
+  } catch (err) {
+    release();
+    throw err;
+  }
   const chunks: Blob[] = [];
   let failure: 'cancelled' | 'hidden' | 'error' | null = null;
   const t0 = performance.now();
@@ -40,7 +49,7 @@ export function exportReel(canvas: HTMLCanvasElement, support: ReelSupport, bits
   };
   const done = new Promise<ReelResult>((resolve) => {
     rec.onstop = async () => {
-      for (const t of stream.getTracks()) t.stop();
+      release();
       if (failure) {
         resolve({ ok: false, reason: failure });
         return;
@@ -59,7 +68,12 @@ export function exportReel(canvas: HTMLCanvasElement, support: ReelSupport, bits
       if (rec.state !== 'inactive') rec.stop();
     };
   });
-  rec.start(1000);
+  try {
+    rec.start(1000);
+  } catch (err) {
+    release();
+    throw err;
+  }
   const stop = () => {
     if (rec.state !== 'inactive') {
       t1 = performance.now();
