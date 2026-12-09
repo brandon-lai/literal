@@ -212,8 +212,9 @@ gallery wall. The scroll hangs; it is not the page.
 ## The signature
 
 The zoom into 山. At full view the main peak is a dark mountain with texture strokes; zoom
-until one character fills the screen and it is 山, crisp at 64 times. Point at it and the
-dictionary slip names it: mountain, shān, saan1. The favicon is the same idea at 16 px: 山
+into the shaded rock beside the falls and the strokes open into a field of 山, a few dozen
+of them filling the screen, each crisp up to 256 times. Point at one and the dictionary
+slip names it: mountain, shān, saan1. The favicon is the same idea at 16 px: 山
 cut white into a cinnabar seal.
 
 ## Colour
@@ -234,9 +235,25 @@ on card stock 7.5:1, and the focus band over the painting's paper 6.8:1. **Lowes
 pair: muted text on the table rule, 4.83:1.** Disabled tools drop to `--tool-disabled`,
 which is deliberately below 3:1 and is paired with `aria-disabled`.
 
+The painting's own colour is in its washes, which lie under the characters and never carry
+a line or an edge. Three palettes share one drawing and switch with `?palette=`
+(`src/render/palette.ts`):
+
+- **A, ink alone (水墨):** greys of the same ink.
+- **B, light colour (淺絳):** ochre `#c9a26c` and burnt sienna `#a8754a` on the rock, indigo
+  `#5d7386` in the distance and the foliage.
+- **C, blue-green (青綠):** malachite `#5fa08a` grading to azurite `#3d6e9e` up the peaks,
+  ochre `#c49a5a` at their feet, and a cool `#4f8a86` for distance, water and needles, after
+  *A Thousand Li of Rivers and Mountains*.
+
+C is the default for now, until Brandon picks one. Every palette shares the warm ink wash
+`#3b3936`. Each pigment glazes: it multiplies over the paper and the washes under it, the
+way thin watercolour does. The wall label's medium line follows the palette, for example
+"Ink and mineral colour on paper" for C, and `?wash=0` shows the characters alone.
+
 ## Type
 
-WenKai TC is self-hosted as a 208-glyph subset (the scene's characters, the inscription, the
+WenKai TC is self-hosted as a 219-character subset (the scene's characters, the inscription, the
 seal, punctuation, ASCII and the pinyin tone letters) under the SIL Open Font License 1.1,
 whose text ships at `/ink/OFL.txt`. Weights are 400 and 700, the system face's two
 extremes; WenKai appears at 400 only. Body is 16 px at 1.55, labels 14 px. Headings in the
@@ -260,8 +277,9 @@ painting gives up only that much room. In About, the dictionary
 table scrolls sideways in its own box when it can't fit, and only then joins the tab
 order. Zooming in is stepping close, so the label fades away and the rail floats over the
 paper on its own plate. The one thing allowed over the painting at full view is the notice
-line above the rail, which says why an action did nothing and leaves after 6 s; the status
-region says the same to a screen reader.
+line above the rail. It says why an action did nothing and leaves after 6 s, or says
+"Painting a new landscape…" for as long as a new painting takes. The status region says the
+same to a screen reader.
 
 ## Controls
 
@@ -272,8 +290,15 @@ Each is a 44 px target with a Lucide icon at a 1.75 px stroke on `currentColor`,
 along the rail) and at once on keyboard focus. Zoom tools disable themselves at the limits.
 Press scales to 0.96 over 150 ms under `prefers-reduced-motion: no-preference`. The pause
 tool swaps its icon with better-ui's cross-fade and its name with it, so what it says is
-what it does. While a new painting is composing, its tool is `aria-disabled` and its icon
-turns slowly (motion-safe only); the status region announces the result.
+what it does. A new painting takes one to two seconds to compose, so New painting answers at
+once: the old painting dims to 55%, the notice line says "Painting a new landscape…", the
+tool turns `aria-disabled` with its icon turning slowly (motion-safe only), and the status
+region announces the start and then the result.
+
+The painting is the first tab stop and the rail the second. The canvas fills the painting's
+box, so the painting's focus ring is drawn on a layer above it
+(`.viewport:focus-visible::after`): a light cinnabar band that shows on the wall and a dark
+one inside it that shows on the paper.
 
 The dictionary slip hangs beside the mark it names, 16 px clear of the glyph's box as
 drawn (moved and turned), on the side the pointer came from, so a sweep across the painting
@@ -298,8 +323,10 @@ one-finger way to move as well as the buttons.
 - Wall label away on zoom: opacity 150 ms, back 300 ms.
 - Catalogue sheet: 250 ms in, 150 ms out, opacity for everyone plus a 0.96 scale when
   motion is welcome.
-- New painting composing: the tool's icon turns once per 1.2 s (`--dur-spin`), motion-safe
-  only; the greyed `aria-disabled` state and the status message carry it otherwise.
+- New painting composing: the old painting dims to 0.55 opacity over 150 ms `ease-out` and
+  comes back the same way, for everyone, since it is only a fade. The tool's icon turns once
+  per 1.2 s (`--dur-spin`), motion-safe only; the greyed `aria-disabled` state, the notice
+  and the status message carry it otherwise.
 - The painting's camera eases over 260 ms for button and key steps, and jumps when motion is
   reduced. The painting under reduced motion is a still: mist and water stop at a chosen
   moment and the bloom is skipped.
@@ -314,7 +341,10 @@ one-finger way to move as well as the buttons.
   imported by `src/main.ts`, which sloplint does not follow. The same shell linted with
   `tokens.css` and `app.css` linked passes both; the focus, press and disabled states are
   in `app.css`.
-- transitions-agent suggests its panel-reveal recipe for the catalogue sheet (400 ms in,
-  350 ms out). Dismissed: better-ui keeps UI motion at 300 ms or less and exits at 150 ms.
+- transitions-agent 0.11.2 scores the motion 95 of 100. It suggests its panel-reveal recipe
+  for the catalogue sheet (400 ms in, 350 ms out). Dismissed: better-ui keeps UI motion at 300 ms or less and exits at 150 ms.
   Its reading of the sheet's easing as `ease` is the `--ease-out` token, which it does not
   resolve.
+- The build skill's keyboard probe reports `ring:false` at the painting's tab stop, because it
+  reads the focused element's own outline and shadow. The painting's ring is on its `::after`
+  layer, above the canvas, and shows in every keyboard capture.

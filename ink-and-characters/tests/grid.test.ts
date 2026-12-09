@@ -128,9 +128,9 @@ const positions = (seed: string): P[] => composeScene(seed).glyphs.map((g) => [g
 
 /*
  * Order is the second direction's S / n per window: the share of glyphs moving in step
- * at one wave vector. Calibrated on three seeds: this placement has a median of 0.038
- * to 0.040 and a worst window of 0.18, while a character grid scores 0.99, a square
- * lattice with 15% jitter 0.35, with 20% jitter 0.17 and a hexagonal one 0.10.
+ * at one wave vector. Calibrated on three seeds: this placement has a median of 0.033
+ * to 0.036 and a worst window of 0.16, while a character grid scores 0.99, a square
+ * lattice with 15% jitter 0.36, with 20% jitter 0.17 and a hexagonal one 0.10.
  */
 const MEDIAN_BAR = 0.07;
 const WORST_BAR = 0.25;
