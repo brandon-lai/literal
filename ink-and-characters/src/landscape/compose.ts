@@ -776,7 +776,7 @@ function paint(p: Painter, L: Layout, rng: (label: string) => Rng, fallBottom: n
   // Then nearest first, so the foreground claims its space before anything behind it.
   {
     const r = rng('pines');
-    L.pines.forEach((pine, i) => paintPine(p, r, pine, { part: 'pine', depth: pine.depth, size: i === 0 ? 0.0034 : 0.003, tone: 0.95 }));
+    L.pines.forEach((pine, i) => paintPine(p, r, pine, { part: 'pine', depth: pine.depth, size: i === 0 ? 0.0034 : 0.003, tone: 1 }));
   }
   {
     const r = rng('rocks');

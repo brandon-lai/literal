@@ -9,7 +9,7 @@ import { Ch, type Fill, type World } from './world';
 /*
  * Trees, after shan-shui-inf's tree01, tree02 and tree04 (MIT, © 2018 Lingdong Huang):
  * a big pine is a trunk bent at two joints, branches from its upper half drooping to
- * either side, and twigs that end in fans of dark needle tufts; far trees are clusters
+ * either side, and twigs that each end in a clump of needles; far trees are clusters
  * of small vertical dabs, and grove trees a thin trunk with level dabs narrowing to the
  * top. Ported to this painting's units and drawn in characters.
  */
@@ -95,13 +95,19 @@ function limb(vn: ValueNoise, rng: Rng, root: P, hei: number, wid: number, ang: 
   return { spine, left, right, half };
 }
 
-export interface Tuft {
+/** A clump of pine needles: a fan of them spreading from where they leave the twig. */
+export interface Clump {
   x: number;
   y: number;
+  /** The direction the fan opens toward, and how far it opens, in radians. */
   ang: number;
-  len: number;
-  wid: number;
-  dark: number;
+  spread: number;
+  /** Needle length. */
+  r: number;
+  /** The clumps of one twig and its branches make a pad, which takes one tone. */
+  pad: number;
+  /** In front of the crown, dark, or behind it, pale. */
+  front: boolean;
 }
 
 export interface Pine {
@@ -110,13 +116,13 @@ export interface Pine {
   trunk: Limb;
   limbs: Limb[];
   twigs: P[][];
-  tufts: Tuft[];
+  clumps: Clump[];
   /** Form ids of the trunk and then each limb, once registered. */
   ids: number[];
 }
 
-/** A twig, after twig(): a curve that ends in a fan of five needle tufts, branching once or twice. */
-function twig(rng: Rng, at: P, dep: number, o: { wid: number; ang: number; sca: number; dir: number }, pine: Pine): void {
+/** A twig, after twig(): a curve that ends in a clump of needles, branching once or twice. */
+function twig(rng: Rng, at: P, dep: number, o: { wid: number; ang: number; sca: number; dir: number; pad: number; front: boolean }, pine: Pine): void {
   const tl = 10;
   const hs = rng.next() * 0.5 + 0.5;
   const a0 = ((rng.next() * Math.PI) / 6) * o.dir + o.ang;
@@ -134,17 +140,11 @@ function twig(rng: Rng, at: P, dep: number, o: { wid: number; ang: number; sca: 
       twig(rng, [x, y], dep - 1, { ...o, sca: o.sca * 0.8, dir: o.dir * (rng.chance(0.5) ? -1 : 1) }, pine);
     }
     if (i === tl - 1) {
-      for (let j = 0; j < 5; j++) {
-        const dj = (j - 2.5) * 0.005;
-        pine.tufts.push({
-          x: x + Math.cos(o.ang) * dj * o.wid,
-          y: y + (Math.sin(o.ang) * dj - 0.012 / (dep + 1)) * o.wid,
-          wid: (0.006 + 0.003 * rng.next()) * o.wid,
-          len: (0.015 + 0.012 * rng.next()) * o.wid,
-          ang: o.ang / 2 + Math.PI / 2 + Math.PI * 0.2 * (rng.next() - 0.5),
-          dark: 0.5 + dep * 0.2,
-        });
-      }
+      // The fan opens upward, leaning out the way the twig grows.
+      pine.clumps.push({
+        x, y, ang: -Math.PI / 2 + o.dir * rng.range(0.1, 0.55), spread: rng.range(2.6, 3.5),
+        r: (0.017 + 0.01 * rng.next()) * o.wid, pad: o.pad, front: o.front,
+      });
     }
   }
   pine.twigs.push(line);
@@ -155,46 +155,64 @@ export function growPine(vn: ValueNoise, rng: Rng, root: P, hei: number, depth: 
   const wid = hei * 0.028;
   const n0 = rng.next() * 100;
   const trunk = limb(vn, rng, root, hei, wid, -Math.PI / 2 + lean, n0, 0.7);
-  const pine: Pine = { depth, hei, trunk, limbs: [], twigs: [], tufts: [], ids: [] };
+  const pine: Pine = { depth, hei, trunk, limbs: [], twigs: [], clumps: [], ids: [] };
   const outline = [...trunk.left, ...[...trunk.right].reverse()];
   const n = outline.length;
   const k = hei / 0.3;
-  for (let i = 0; i < n; i++) {
-    const tip = i === Math.floor(n / 2) - 1;
-    if (!((i >= n * 0.3 && i <= n * 0.7 && rng.chance(0.1)) || tip)) continue;
+  let pad = 0;
+  // Limbs from the upper part of the trunk, to either side, and one from the tip: four
+  // to six, enough for a full crown.
+  const from = new Set([Math.floor(n / 2) - 1]);
+  const want = 4 + rng.int(3);
+  for (let t = 0; from.size < want && t < 60; t++) from.add(Math.floor(rng.range(0.3, 0.7) * n));
+  for (const i of [...from].sort((a, b) => a - b)) {
     const ba = Math.PI * 0.2 - Math.PI * 1.4 * (i > n / 2 ? 1 : 0);
     const b = limb(vn, rng, outline[i], hei * (0.55 * rng.next() + 0.65) * 0.3, wid * 0.6, ba, n0 + i, 0.35, 0.7);
     pine.limbs.push(b);
     const ang = ba > -Math.PI / 2 ? ba : ba + Math.PI;
     const dir = ba > -Math.PI / 2 ? 1 : -1;
     for (let j = 1; j < b.left.length; j++) {
-      if (rng.chance(0.2) || j === b.left.length - 1) twig(rng, b.left[j], 1, { wid: k, ang, sca: 0.5 * k, dir }, pine);
+      if (rng.chance(0.28) || j === b.left.length - 1) {
+        twig(rng, b.left[j], 1, { wid: k, ang, sca: 0.5 * k, dir, pad: pad++, front: rng.chance(0.65) }, pine);
+      }
     }
   }
+  // A clump that would crowd one already there is left off: the clumps of a pad may
+  // overlap, but paper shows between one pad and the next.
+  const mid = (c: Clump): P => [c.x + Math.cos(c.ang) * c.r * 0.35, c.y + Math.sin(c.ang) * c.r * 0.35];
+  const kept: Clump[] = [];
+  for (const c of pine.clumps) {
+    const a = mid(c);
+    const clear = (d: Clump) => {
+      const b = mid(d);
+      return Math.hypot(a[0] - b[0], a[1] - b[1]) > (d.pad === c.pad ? 0.4 : PAD_GAP) * (c.r + d.r);
+    };
+    if (kept.every(clear)) kept.push(c);
+  }
+  pine.clumps = kept;
   return pine;
 }
 
-function tuftPoly(t: Tuft): P[] {
-  const out: P[] = [];
-  const c = Math.cos(t.ang);
-  const s = Math.sin(t.ang);
-  for (let i = 0; i <= 20; i++) {
-    const p = (i / 20) * 2;
-    const along = p <= 1 ? -t.len / 2 + p * t.len : t.len / 2 - (p - 1) * t.len;
-    const side = (p <= 1 ? 1 : -1) * (teardrop(p <= 1 ? p : 2 - p) * 0.8 * t.wid) / 2;
-    out.push([t.x + c * along - s * side, t.y + s * along + c * side]);
+/** How far apart the middles of two clumps of different pads must be, as a share of their needle lengths together. */
+const PAD_GAP = 0.8;
+
+function clumpPoly(c: Clump): P[] {
+  const out: P[] = [[c.x, c.y]];
+  for (let i = 0; i <= 16; i++) {
+    const a = c.ang + c.spread * (i / 16 - 0.5);
+    out.push([c.x + Math.cos(a) * c.r * 0.9, c.y + Math.sin(a) * c.r * 0.9]);
   }
   return out;
 }
 
 const limbPoly = (l: Limb): P[] => [...l.left, ...[...l.right].reverse()];
 
-/** Register the pine's trunk, limbs and needle tufts as forms, so they hide what is behind them. */
+/** Register the pine's trunk, limbs and needle clumps as forms, so they hide what is behind them. */
 export function registerPine(world: World, pine: Pine, name: string): void {
   const bark: Fill = { top: pine.trunk.spine[pine.trunk.spine.length - 1][1], bottom: pine.trunk.spine[0][1], earth: 0.14, ink: 0.07 };
   pine.ids = [world.add(`${name}-trunk`, pine.depth, limbPoly(pine.trunk), bark).id];
   for (const l of pine.limbs) pine.ids.push(world.add(`${name}-limb`, pine.depth, limbPoly(l), bark).id);
-  for (const t of pine.tufts) world.add(`${name}-tuft`, pine.depth, tuftPoly(t), { top: 0, bottom: 1, cool: 0.14, ink: 0.2 });
+  for (const c of pine.clumps) world.add(`${name}-clump`, pine.depth, clumpPoly(c), { top: 0, bottom: 1, cool: 0.14, ink: 0.2 });
 }
 
 export interface TreeStyle {
@@ -211,37 +229,40 @@ const needles = weighted([['松', 0.86], ['林', 0.08], ['木', 0.06]]);
 const wood = weighted([['木', 0.82], ['松', 0.18]]);
 
 /**
- * Paint a big pine: needle tufts first (the darkest marks, characters packed until they
- * overlap, as needles are laid stroke over stroke), then twigs, limbs, trunk and bark.
+ * Paint a big pine: needle clumps first (the darkest marks), then twigs, limbs, trunk
+ * and bark, which show in the gaps between the clumps.
  */
 export function paintPine(p: Painter, rng: Rng, pine: Pine, st: TreeStyle): void {
   const base: Stroke = { element: 'pine', part: st.part, depth: pine.depth, size: st.size, tone: st.tone, chars: needles, keep: st.keep, blur: st.blur };
-  // Each tuft is a fan of needles, single lines of characters spreading from where it
-  // leaves the twig, the middle ones longest; fans overlap into the dark mass.
-  // A twig's five tufts make one clump and take one tone, dark clumps over pale ones,
-  // so the crown reads as clumps rather than one even grey.
-  const clumps: number[] = [];
-  pine.tufts.forEach((t, ti) => {
-    const ci = Math.floor(ti / 5);
-    clumps[ci] ??= rng.chance(0.45) ? rng.range(0.85, 1) : rng.range(0.42, 0.62);
-    const c = Math.cos(t.ang);
-    const s = Math.sin(t.ang);
-    const ox = t.x - c * t.len * 0.45;
-    const oy = t.y - s * t.len * 0.45;
-    const n = 4 + rng.int(4);
-    const spread = rng.range(1.5, 2.3);
-    const tone = clamp(st.tone * (0.85 + 0.3 * t.dark)) * clumps[ci] * rng.range(0.9, 1.05);
+  // Each clump is a fan of needles, single lines of characters radiating from a
+  // near-black knot where they leave the twig and paling toward their tips. Clumps in
+  // front of the crown are dark and those behind it pale, the dark ones set first.
+  const pads: number[] = [];
+  const order = pine.clumps.map((c) => {
+    pads[c.pad] ??= c.front ? rng.range(0.92, 1) : rng.range(0.55, 0.72);
+    return { c, tone: st.tone * pads[c.pad] * rng.range(0.94, 1.04) };
+  });
+  order.sort((a, b) => b.tone - a.tone);
+  for (const { c, tone } of order) {
+    const knot = { ...base, pack: 0.45 };
+    const kn = 6 + rng.int(5);
+    for (let q = 0; q < kn; q++) {
+      const a = rng.range(0, 2 * Math.PI);
+      const d = Math.sqrt(rng.next()) * c.r * 0.22;
+      p.put(knot, rng, c.x + Math.cos(a) * d, c.y + Math.sin(a) * d, st.size * rng.range(0.92, 1.05), clamp(tone * 1.1), 0);
+    }
+    const n = 13 + rng.int(7);
     for (let k = 0; k < n; k++) {
       const v = k / (n - 1) - 0.5;
-      const a = t.ang + spread * v + rng.range(-0.07, 0.07);
-      const len = t.len * rng.range(0.75, 1.05) * (1 - 0.45 * Math.abs(v));
-      const r0 = t.len * 0.1;
-      p.stroke([[ox + Math.cos(a) * r0, oy + Math.sin(a) * r0], [ox + Math.cos(a) * len, oy + Math.sin(a) * len]], {
-        ...base, width: st.size * 0.5, tone: tone * rng.range(0.82, 1), pack: 0.75, noi: 0.3, pressMin: 0.85,
-        taper: (u) => 1 - 0.45 * u, jitter: 3,
+      const a = c.ang + c.spread * v + rng.range(-0.06, 0.06);
+      const len = c.r * rng.range(0.8, 1.05) * (1 - 0.3 * (2 * v) ** 2);
+      const r0 = c.r * 0.14;
+      p.stroke([[c.x + Math.cos(a) * r0, c.y + Math.sin(a) * r0], [c.x + Math.cos(a) * len, c.y + Math.sin(a) * len]], {
+        ...base, tone: tone * rng.range(0.88, 1), pack: 0.7, noi: 0.2, pressMin: 0.8, taper: (u) => 1 - 0.7 * u, jitter: 3,
+        width: st.size * 1.4,
       }, rng);
     }
-  });
+  }
   for (const tw of pine.twigs) {
     p.stroke(tw, { ...base, size: st.size * 0.8, tone: st.tone * 0.8, chars: wood, taper: (t) => Math.cos((t * Math.PI) / 2), pressMin: 0.75 }, rng);
   }
