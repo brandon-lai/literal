@@ -1624,10 +1624,10 @@ async function slipsOn(b, seed, mode) {
       // Water shimmers through 水 波 流 in place: the point keeps its mark but not its character.
       const changing = moving || hit.anim === 3;
       if (touch) {
-        // The pick happens as the finger lifts. A falling or drifting mark travels further
-        // than its own width in a slow tap, so moving marks get a quick one.
+        // A human tap. The falls travel more than their own height while it lasts, so this
+        // also proves the tap names what the finger came down on.
         await b.touch('touchStart', [[hit.x, hit.y]]);
-        if (!changing) await sleep(80);
+        await sleep(120);
         await b.touch('touchEnd', []);
         await sleep(250);
       } else {

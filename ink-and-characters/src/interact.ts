@@ -10,6 +10,8 @@ export interface Handlers {
   hover(x: number, y: number, mx: number, my: number): void;
   /** The mouse left the painting; `to` is where it went. */
   leave(to: EventTarget | null): void;
+  /** A pointer went down here. A tap that follows names what lay under it at this moment. */
+  press(x: number, y: number): void;
   tap(x: number, y: number, kind: string): void;
   key(e: KeyboardEvent): boolean;
   /** Any input at all, so the loop can wake. */
@@ -62,6 +64,7 @@ export function attach(el: HTMLElement, h: Handlers, frame: Element = el): void 
     h.touched();
     const p = local(e);
     ptrs.set(e.pointerId, { ...p, sx: p.x, sy: p.y, t0: e.timeStamp, type: e.pointerType });
+    h.press(p.x, p.y);
     try {
       el.setPointerCapture(e.pointerId);
     } catch {

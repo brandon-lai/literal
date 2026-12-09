@@ -467,12 +467,22 @@ async function boot(): Promise<void> {
   const timeNow = () =>
     frozen !== null ? frozen : RECORD ? Math.min(DURATION, (performance.now() - recordStart) / 1000) : motionT;
 
-  function pickAtCss(x: number, y: number, slopPx: number): number {
-    if (!scene || !drawn) return -1;
-    const p = toWorld(cam, x, y);
+  /** The painting as it stands on screen: the camera and the moment the last frame drew. */
+  interface Moment {
+    c: Cam;
+    t: number;
+    bloom: number;
+    seal: number;
+  }
+  const momentNow = (): Moment => {
     const bloom = frozen !== null ? 1e6 : bloomNow();
-    const seal = sealAt(bloom, frozen !== null ? 0 : SEAL_AFTER_BLOOM).alpha;
-    return pick(drawn, scene.landmarks, timeNow(), bloom, seal, p.x, p.y, (slopPx * cam.w) / fitCss(), scene.occ);
+    return { c: cam, t: timeNow(), bloom, seal: sealAt(bloom, frozen !== null ? 0 : SEAL_AFTER_BLOOM).alpha };
+  };
+
+  function pickAtCss(x: number, y: number, slopPx: number, at: Moment = momentNow()): number {
+    if (!scene || !drawn) return -1;
+    const p = toWorld(at.c, x, y);
+    return pick(drawn, scene.landmarks, at.t, at.bloom, at.seal, p.x, p.y, (slopPx * at.c.w) / fitCss(), scene.occ);
   }
 
   /** Sides for the slip, best first; hover passes the pointer's motion so the slip trails it. */
@@ -645,6 +655,7 @@ async function boot(): Promise<void> {
     let holdTimer = 0;
     let onSlip = false;
     let dismissed = -1;
+    let pressed: (Moment & { x: number; y: number; scene: Packed | null }) | null = null;
     const LINGER_MS = 200;
     const trailing = (): readonly Side[] => {
       const { x, y } = trend;
@@ -780,10 +791,18 @@ async function boot(): Promise<void> {
         aim = null;
         showCard(-1, false);
       },
+      press(x, y) {
+        pressed = { x, y, scene, ...momentNow() };
+      },
       tap(x, y, kind) {
         clearTimeout(holdTimer);
         dismissed = -1;
-        const i = pickAtCss(x, y, kind === 'touch' ? TOUCH_SLOP : MOUSE_SLOP);
+        // A mark in the falls moves its own height in about a tenth of a second, less than a
+        // tap lasts, so name what the finger came down on, not what has moved under it since.
+        const at = pressed?.scene === scene ? pressed : null;
+        pressed = null;
+        const slop = kind === 'touch' ? TOUCH_SLOP : MOUSE_SLOP;
+        const i = at ? pickAtCss(at.x, at.y, slop, at) : pickAtCss(x, y, slop);
         if (kind === 'mouse') slipSides = trailing();
         showCard(i, true);
         slipSides = undefined;
