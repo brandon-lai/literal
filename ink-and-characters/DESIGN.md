@@ -217,6 +217,14 @@ of them filling the screen, each crisp up to 256 times. Point at one and the dic
 slip names it: mountain, shān, saan1. The favicon is the same idea at 16 px: 山
 cut white into a cinnabar seal.
 
+The field must not show at full view, or the reveal is given away. Its 山 are set bold,
+along the flank's own texture strokes and over a thinned layer of them (積墨, ink built up
+in layers). They are matched to the flank cell by cell, so the drawing reads the same until
+the camera arrives. Characters overprint on purpose throughout the painting, as brushstrokes
+do: heavy texture strokes, outlines, needle clumps and moss dots pack closer than one
+character's width. The one overlap never allowed is a 山 directly above another in the held
+frame, where the pair would read as 出.
+
 ## Colour
 
 Ramps are OKLCH, built with culori and held to one hue each: `paper` at 86.9°, the hue of
