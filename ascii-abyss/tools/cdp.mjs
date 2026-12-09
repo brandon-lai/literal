@@ -7,17 +7,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 export const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const GPU_FLAGS =
-  process.env.GL === 'swiftshader'
+const gpuFlags = (gl) =>
+  gl === 'swiftshader'
     ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--use-gl=angle']
-    : process.env.GL === 'off'
+    : gl === 'off'
       ? ['--disable-gpu']
       : process.platform === 'darwin'
         ? ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist']
         : ['--enable-gpu', '--ignore-gpu-blocklist'];
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export async function launch({ width, height, dpr = 1, mobile = false, touch = false, reduced = false, net = null }) {
+export async function launch({ width, height, dpr = 1, mobile = false, touch = false, reduced = false, net = null, gl = process.env.GL }) {
   const profile = mkdtempSync(join(tmpdir(), 'abyss-cdp-'));
   // CDP over a pipe, not a WebSocket: Node's WebSocket negotiates permessage-deflate and
   // drops the connection on any message over about 4 MB decompressed, which a full-size
@@ -26,7 +26,7 @@ export async function launch({ width, height, dpr = 1, mobile = false, touch = f
     CHROME,
     [
       '--headless=new',
-      ...GPU_FLAGS,
+      ...gpuFlags(gl),
       '--hide-scrollbars',
       '--no-first-run',
       '--no-default-browser-check',
