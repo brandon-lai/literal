@@ -166,21 +166,21 @@ The unit tests ([`tests/`](tests/)) compose 24 seeds and check that:
 
 The images in this README, the OG card, the still shown without WebGL and the index page's thumbnail are made from those captures: run `GPU=1 PALETTE=c node tools/gate.mjs frames,docs <base-url> <out>`, then `python3 tools/docs_images.py <out>` (it needs Pillow and the WenKai TC font file).
 
-Results on the redrawn painting, from the local build in the blue-green palette. Every check except `fps` passes. The live site is checked again after the deploy.
+Results on the redrawn painting in the blue-green palette, checked on the live site (the deploy of `f51090e`). Every check passes, 133 of 133, and the unit tests pass, 151 of 151.
 
 | PRD criterion | Result |
 | --- | --- |
-| Reads as an ink painting, not text, on a phone | Four fresh reviewers were each shown one full view at 390 pixels wide, the default seed and three made with New painting, and asked only "What is this?". All four answered first that it was a Chinese ink-wash landscape, and none said it was text. One began: "This is a **Chinese ink-wash landscape painting** (shanshui, 山水, "mountains and water"). It's tall and narrow like a phone wallpaper, so it's probably a modern digital piece done in the traditional style." Each also named the waterfall, the pavilion, the pines and the fisherman in his boat. |
+| Reads as an ink painting, not text, on a phone | Four fresh reviewers were each shown one full view at 390 pixels wide, the default seed and three made with New painting, and asked only "What is this?". All four answered first that it was a Chinese ink-wash landscape, and none said it was text. One began: "It's a Chinese ink-wash landscape painting, the style called *shan shui* ("mountains and water"), with soft blue-green tints." Each also named the waterfall, the pavilion, the pines and the figure in the boat. |
 | Every glyph crisp at maximum zoom and in its row | 23 parts captured at 256×, all crisp. The row test passes on 24 seeds. |
 | No visible grid | The structure-factor test above, and captures at 1×, 4× and 16×. |
 | Record mode identical on every run | 13 times match across two launches, and a cold `?t=9` load matches. |
-| 60 fps at 1080×1920 during the zoom | Not yet timed on the redrawn painting. It is timed on mains power before the deploy. |
+| 60 fps at 1080×1920 during the zoom | The whole 20-second take with a 1080×1920 buffer on a 2× screen, on the real GPU: 1,200 frames, median 16.7 ms, p95 16.7 ms, worst 33.4 ms, and one dropped frame, at about 15.9 s. Timed on a 20 W adapter at 60% battery, with Low Power Mode off. |
 
 ## Tested
 
 | Where | Browser | Result |
 | --- | --- | --- |
-| macOS 26.3, Apple M3 Pro | Chrome 159, real GPU (ANGLE on Metal) | The full gate passes, apart from `fps`, which is not yet timed on the redrawn painting. |
+| macOS 26.3, Apple M3 Pro | Chrome 159, real GPU (ANGLE on Metal) | The full gate passes on the live site, `fps` included. |
 | Same Mac | Safari's engine, WebKit 27.2 (Playwright), desktop and an emulated 390×844 phone | Paints all 116,760 characters, zooms to the field of 山, hover and tap name the character, no console errors, own origin only. Record hashes repeat, and match Chrome's. |
 | Same Mac | Firefox 159 (Playwright) | Paints all 116,760 characters, zooms to the field of 山, hover names the character, no console errors, own origin only. Record hashes repeat across loads. |
 | iPhone and Android hardware | Safari, Chrome | Not tested |
