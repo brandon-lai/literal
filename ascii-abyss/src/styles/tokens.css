@@ -43,6 +43,8 @@
 
   /* what floats over the void */
   --plate: oklch(14% 0.012 262 / 0.78);
+  /* a notice can land over the picture, so it gets no see-through: its text measures against this alone */
+  --plate-solid: var(--smoke-950);
   --on-plate: var(--smoke-100);
   --on-plate-muted: var(--smoke-300);
   /* the glyph set not in use; 4.5:1 even with white glyphs behind the plate */

@@ -107,6 +107,21 @@ function pngCells(path) {
 }
 const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
 
+/** Pixels brighter than `min` (luma 0..255) inside any of the rects (CSS px), in a screenshot at `dpr`. */
+function litUnder(path, rects, dpr, min = 48) {
+  const { width: w, height: h, channels: ch, data } = decodePng(readFileSync(path));
+  let lit = 0;
+  for (const [l, t, r, btm] of rects) {
+    for (let y = Math.max(0, Math.floor(t * dpr)); y < Math.min(h, Math.ceil(btm * dpr)); y++) {
+      for (let x = Math.max(0, Math.floor(l * dpr)); x < Math.min(w, Math.ceil(r * dpr)); x++) {
+        const o = (y * w + x) * ch;
+        if (0.2126 * data[o] + 0.7152 * data[o + 1] + 0.0722 * data[o + 2] > min) lit++;
+      }
+    }
+  }
+  return lit;
+}
+
 /** The current picture's source, 160x220 luma 0..1. */
 const SOURCE = `new Promise((res) => {
   const img = new Image();
@@ -528,6 +543,13 @@ async function drop() {
     await b.shot(join(OUT, 'drop', 'not-an-image.png'));
     check('drop: a file that is not an image gets a plain message', ms >= 0 && /isn.t an image/.test(text), text);
     check('drop: and the last picture stays', (await b.eval('__abyss.info().picture')) === 'yours');
+    // News goes after 6 s; an error stays until it is dismissed.
+    await sleep(6500);
+    const kept = await b.eval(`[!document.querySelector('#notice').hidden, !document.querySelector('[data-action=dismiss]').hidden]`);
+    await click(b, '[data-action=dismiss]');
+    await sleep(300);
+    const gone = await b.eval(`[document.querySelector('#notice').hidden, document.activeElement.id]`);
+    check('drop: the error stays until it is dismissed, and Dismiss hands focus back to the scene', kept[0] && kept[1] && gone[0] && gone[1] === 'viewport', JSON.stringify({ kept, gone }));
   } finally {
     await b.close();
   }
@@ -639,14 +661,17 @@ async function reel() {
     // screenshot stalls the page, so it never runs during the take that is checked.
     await click(b, '[data-action=export]');
     await sleep(1500);
-    const during = await b.eval(`({ label: document.querySelector('[data-action=export] [data-label]').textContent, progress: document.querySelector('[data-progress]').textContent, exporting: document.documentElement.dataset.exporting, buffer: [document.querySelector('#abyss').width, document.querySelector('#abyss').height] })`);
+    const lockedJs = `[...document.querySelectorAll('.rail > *, #viewport')].filter((e) => !e.matches('[data-action=export]'))`;
+    const during = await b.eval(`({ label: document.querySelector('[data-action=export] [data-label]').textContent, progress: document.querySelector('[data-progress]').textContent, exporting: document.documentElement.dataset.exporting, buffer: [document.querySelector('#abyss').width, document.querySelector('#abyss').height], centred: (() => { const r = document.querySelector('#abyss').getBoundingClientRect(); return Math.abs(r.left + r.width / 2 - innerWidth / 2) < 2 && Math.abs(r.top + r.height / 2 - innerHeight / 2) < 2; })(), locked: ${lockedJs}.every((e) => e.inert) })`);
     check('reel: the export button records at 1080x1920 and shows its progress', during.exporting === 'true' && during.buffer[0] === 1080 && during.buffer[1] === 1920 && /Stop/.test(during.label), JSON.stringify(during));
+    check('reel: while it records the frame is centred and every other control is out of reach', during.centred && during.locked, JSON.stringify({ centred: during.centred, locked: during.locked }));
     await b.shot(join(dir, 'recording.png'));
     await click(b, '[data-action=export]');
     await until(b, `document.documentElement.dataset.exporting === 'false'`, 5000);
     await sleep(500);
     const stopped = await b.eval(`document.querySelector('#notice').textContent`);
-    check('reel: Stop ends a recording and saves nothing', /Nothing was saved/.test(stopped) && !readdirSync(dir).some((f) => f.endsWith('.webm')), stopped);
+    const freed = await b.eval(`${lockedJs}.every((e) => !e.inert)`);
+    check('reel: Stop ends a recording, saves nothing and gives the controls back', /Nothing was saved/.test(stopped) && freed && !readdirSync(dir).some((f) => f.endsWith('.webm')), `${stopped.trim()}; controls back: ${freed}`);
     // The take that is checked: one click, then nothing touches the page but a slow poll.
     const t0 = Date.now();
     await click(b, '[data-action=export]');
@@ -907,11 +932,11 @@ async function a11y() {
     const h1 = await r.eval('__abyss.hash()');
     await sleep(1500);
     const h2 = await r.eval('__abyss.hash()');
-    const st = await r.eval(`({ aligned: document.documentElement.dataset.aligned, paused: document.querySelector('[data-action=motion]').getAttribute('aria-pressed'), frames: __abyss.frames.length })`);
+    const st = await r.eval(`({ aligned: document.documentElement.dataset.aligned, paused: document.querySelector('[data-action=motion]').dataset.state, frames: __abyss.frames.length })`);
     await sleep(1000);
     const frames = await r.eval('__abyss.frames.length');
     await r.shot(join(OUT, 'a11y', 'reduced.png'));
-    check('a11y: reduced motion opens on a still, lined-up picture', h1 === h2 && st.aligned === 'true' && st.paused === 'true', `${h1} ${h2}; ${JSON.stringify(st)}`);
+    check('a11y: reduced motion opens on a still, lined-up picture', h1 === h2 && st.aligned === 'true' && st.paused === 'paused', `${h1} ${h2}; ${JSON.stringify(st)}`);
     check('a11y: and draws no frames while nothing moves', frames === st.frames, `${st.frames} → ${frames} frame intervals in 1 s`);
     await r.eval(`document.querySelector('#viewport').focus()`);
     await r.key('ArrowLeft');
@@ -1033,6 +1058,21 @@ async function layout() {
       await until(b, `document.documentElement.dataset.aligned === 'true'`, 8000);
       await sleep(500);
       await b.shot(join(OUT, 'layout', `${w}-aligned.png`));
+      // The wall label never hangs over the picture: with the plates hidden, nothing lit is left
+      // where they were.
+      for (const pic of ['dial', 'tree']) {
+        await click(b, `button[data-picture=${pic}]`);
+        await until(b, `document.documentElement.dataset.picture === '${pic}'`, 5000);
+        await sleep(1200);
+        const plates = await b.eval(`[...document.querySelectorAll('.title, .readout, .rail')].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })`);
+        await b.eval(`document.querySelectorAll('.ui').forEach((e) => (e.style.visibility = 'hidden'))`);
+        await sleep(100);
+        const bare = join(OUT, 'layout', `${w}-${pic}-bare.png`);
+        await b.shot(bare);
+        await b.eval(`document.querySelectorAll('.ui').forEach((e) => (e.style.visibility = ''))`);
+        const lit = litUnder(bare, plates, dpr);
+        check(`layout ${w}: no plate covers the ${pic} at the key view`, lit === 0, `${lit} lit px under the plates; fit ${JSON.stringify(await b.eval('__abyss.info().fit'))}`);
+      }
       await click(b, '[data-action=about]');
       await sleep(500);
       await b.shot(join(OUT, 'layout', `${w}-about.png`));
@@ -1040,18 +1080,25 @@ async function layout() {
       check(`layout ${w}: the About sheet fits`, sheet.fits, JSON.stringify(sheet));
       await b.key('Escape');
       await sleep(300);
+      const dir = await makeImages(join(OUT, 'drop-files'));
       if (w === 1440) {
-        const dir = await makeImages(join(OUT, 'drop-files'));
         const data = { items: [], files: [join(dir, 'cutout.png')], dragOperationsMask: 1 };
         await b.send('Input.dispatchDragEvent', { type: 'dragEnter', x: 720, y: 450, data });
         await b.send('Input.dispatchDragEvent', { type: 'dragOver', x: 720, y: 450, data });
         await sleep(300);
         await b.shot(join(OUT, 'layout', `${w}-drop-target.png`));
         await b.send('Input.dispatchDragEvent', { type: 'dragCancel', x: 720, y: 450, data });
-        await b.eval(`(() => { const n = document.querySelector('#notice'); n.textContent = 'That file isn’t an image this browser can open. Try a JPEG, PNG or WebP.'; n.hidden = false; })()`);
-        await sleep(300);
-        await b.shot(join(OUT, 'layout', `${w}-notice.png`));
       }
+      // The error notice, from a real drop.
+      await dropFile(b, join(dir, 'not-an-image.jpg'), Math.round(w / 2), 450);
+      await until(b, `!document.querySelector('#notice').hidden`, 5000);
+      // An idle page draws no frames here, so the notice's fade only starts with the first
+      // screenshot. Take one to start it, let it finish, then take the one that counts.
+      await b.shot(join(OUT, 'layout', `${w}-notice.png`));
+      await sleep(500);
+      await b.shot(join(OUT, 'layout', `${w}-notice.png`));
+      const op = await b.eval(`getComputedStyle(document.querySelector('#notice')).opacity`);
+      check(`layout ${w}: the error notice is fully drawn in its capture`, op === '1', `opacity ${op}`);
     } finally {
       await b.close();
     }

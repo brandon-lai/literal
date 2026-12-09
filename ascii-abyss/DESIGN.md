@@ -10,6 +10,7 @@ colors:
   on-primary: "#07090e"
   void: "#000000"
   plate: "#07090e"
+  plate-solid: "#07090e"
   on-plate: "#e1e5eb"
   on-plate-muted: "#a5abb5"
   on-plate-off: "#a5abb5"
@@ -118,11 +119,17 @@ components:
     backgroundColor: "{colors.record}"
     size: 8px
   notice:
-    backgroundColor: "{colors.plate}"
+    backgroundColor: "{colors.plate-solid}"
     textColor: "{colors.on-plate}"
     typography: "{typography.label}"
     rounded: "{rounded.control}"
     padding: 8px 12px
+  notice-error:
+    backgroundColor: "{colors.plate-solid}"
+    textColor: "{colors.on-plate}"
+    typography: "{typography.label}"
+    rounded: "{rounded.plate}"
+    padding: 4px 4px 4px 12px
   sheet:
     backgroundColor: "{colors.sheet}"
     textColor: "{colors.on-sheet}"
@@ -198,7 +205,8 @@ step on it, and the picture snaps together. So:
 - the void is the **dark room** the installation hangs in, the PRD's pure `#000`;
 - the readout is the **floor mark**: it reads "N° off" while you search and lights up
   "aligned" in the seconds hand's orange when you are standing on it;
-- the title plate is the **wall label**, small, in the corner, never over the picture;
+- the title plate is the **wall label**, small, in the corner, never over the picture
+  (see "Layout" below for how that is kept);
 - the rail is the **docent's desk**: pick a picture, line up, pause, export;
 - the About sheet is the **catalogue entry**.
 
@@ -207,7 +215,8 @@ comes from the dial. The neutrals are one ramp, *smoke*, tinted to hue 262°, th
 midnight blue, so the plates sit in the same night as the picture. The only accent is
 *sweep*, hue 50.5°, sampled from the orange seconds hand: it marks focus, the record dot,
 links and the moment of alignment, and covers well under 5% of any view. There are no
-status ramps; the one error message is plain text, not a colour.
+status ramps; an error is plain text, not a colour, and it stays until you dismiss it or
+put it right, while news fades after 6 s.
 
 **Type: the letters themselves, and one reading face.** JetBrains Mono (OFL), the face the
 cloud is built from, sets every label, button and the title, so the interface is made of
@@ -216,9 +225,28 @@ is the only place anyone reads more than a line.
 
 **Surfaces: dark glass plates in the dark.** Plates are smoke-950 at 78% over the void, with
 a 1 px white 8% ring over a transparent border and a soft drop shadow; no visible borders
-except dividers. Radii are concentric: a 44 px control at 8 px inside a 4 px padded plate
+except dividers. Notices are the exception: they are the one plate that can land over the
+picture, so they are solid smoke-950 (`plate-solid`) and the picture never shows through
+their text. Radii are concentric: a 44 px control at 8 px inside a 4 px padded plate
 at 12 px; the sheet is 16 px. Icons are Lucide (ISC) on `currentColor` at a 1.75 px stroke,
 matched to the 500-weight 13 px labels beside them.
+
+## Layout: the picture never sits under a plate
+
+The interactive frame is fitted around the plates (`src/ui/fit.ts`). On every resize, every
+change of picture and every change in a plate's size, the picture's lit box (the cells above
+the black cut) is measured against the title, the readout and the rail. A plate that
+overlaps the picture's columns pushes it away: down from the title and readout, up from the
+rail. The picture shrinks only when the room between the plates is shorter than the
+picture, centred in that room and never below 60%. The shift and the zoom move the camera's
+view window, not the letters, so the key view stays exact. The Reel frame and record mode
+have no plates and are never fitted. At 768 × 1024 the dial moves down 31 px; at 390 and
+1440 it does not move. The gate checks that no pixel brighter than 48 of 255 sits under any
+plate, for both pictures, at 390, 768 and 1440.
+
+The notices hang 8 px below the lower of the title and readout, and the export note 8 px
+above the rail, measured, so a title that wraps to three lines or a rail that wraps to two
+rows never covers them.
 
 ## The signature
 
@@ -271,7 +299,8 @@ small and fast:
 
 - press: `scale: 0.96` over 150 ms `ease-out`, only under `prefers-reduced-motion:
   no-preference`, never on a disabled control;
-- the notice fades in over 300 ms with a 4 px settle and fades out in 150 ms;
+- the notice fades in over 300 ms with a 4 px settle and fades out in 150 ms; an error
+  notice stays until it is dismissed;
 - the drop target appears at once, because it answers a drag and must not lag behind it;
 - the About sheet and its backdrop fade in over 250 ms and out in 150 ms;
 - the readout flips to orange the instant the letters lock, with no transition, because
@@ -287,9 +316,11 @@ Measured with the build skill's `contrast.mjs` on the rendered page (it composit
 actually painted under each run of text). The lowest passing pair is recorded here after
 each design pass:
 
-- lowest measured pair: `on-sheet-muted` #a5abb5 on the About sheet #10141a, **7.99:1**
-  (1440 and 390 px; the interactive page, the About sheet open and the no-WebGL fallback
-  all pass with 0 failing pairs).
+- lowest measured pair: `on-plate-off` #a5abb5, the "A" of the glyph toggle while 字 is
+  pressed, on `control-selected` #31363e, **5.26:1** (1440 and 390 px; the interactive
+  page, the About sheet open, an error notice with Chinese characters on, and the no-WebGL
+  fallback all pass with 0 failing pairs). The About sheet's muted text measures 7.99:1 and
+  the error notice's text 15.75:1 on its solid plate.
 - the plates over the canvas cannot be measured from the DOM (the cloud under them changes
   every frame), so their worst case is computed instead: the 78% smoke-950 plate over pure
   white glyphs gives `on-plate-muted` and `on-plate-off` (#a5abb5) **4.56:1**, `on-plate`
@@ -300,6 +331,19 @@ each design pass:
 ## Conventions and known checker results
 
 - Hover styles live under `@media (hover: hover)`, so a tap never leaves a stuck hover.
+- Toggles carry `aria-pressed` and show it with a fill, not colour alone: the three picture
+  buttons and the glyph toggle, whose pressed state fills like a selected picture and lights
+  字 over a dimmed A. Actions do not: Line up, Pause or Play drift and Export or Stop change
+  their names instead.
+- Line up has a visible label, because the crosshair alone did not say what it does. Its key
+  is on `aria-keyshortcuts`, and while the scene has keyboard focus the title's hint
+  changes from "Drag to turn" to the keys: arrows turn, + and − fly, K lines up.
+- While a Reel records, every control except Stop is `inert`, the frame is centred as in
+  `?frame=reel`, and the title and readout are hidden; all of it comes back when the
+  recording ends or stops.
+- Errors keep their place and carry a 44 px Dismiss button, nested like the rail (4 px
+  around an 8 px control in a 12 px plate). Dismiss hands focus back to the scene. A
+  successful rebuild or a new export clears an error; news fades after 6 s.
 - The plate fill is translucent on purpose (78% with an 8 px backdrop blur): the cloud
   glows faintly through the label and rail the way a lit room shows through a museum's
   glass label. Text on it is measured on the rendered page, over the cloud.
@@ -312,8 +356,8 @@ each design pass:
   - gates 26a and 26b on `index.html` (no focus, active or disabled styling) are a false
     positive: this is a Vite shell whose stylesheets are imported by `src/main.ts`, which
     sloplint does not follow. The same shell with both stylesheets inlined passes them.
-- The motion scan (transitions-agent 0.11.2) scores 96. Its remaining four "off-scale"
-  notes ask the About sheet for 400 ms in and 350 ms out; this build keeps 250 ms in and
-  150 ms out, because interface motion stays at or under 300 ms and exits are faster than
-  enters. Its "ease" note on `.sheet[open]` is the inherited token curve, which it cannot
-  see.
+- The motion scan (transitions-agent 0.11.2) scores 96. Its four "off-scale" notes ask the
+  About sheet, and the close buttons it groups with it, for 400 ms in and 350 ms out; this
+  build keeps 250 ms in and 150 ms out for the sheet and a 150 ms press for the buttons,
+  because interface motion stays at or under 300 ms and exits are faster than enters. Its
+  "ease" note on `.sheet[open]` is the inherited token curve, which it cannot see.

@@ -95,11 +95,14 @@ svg {
   width: 100%;
   height: 100%;
 }
-[data-frame='reel'] .viewport {
+/* the 1080 × 1920 buffer, scaled to fit and centred: the Reel frame, and an export in progress */
+[data-frame='reel'] .viewport,
+[data-exporting='true'] .viewport {
   display: grid;
   place-items: center;
 }
-[data-frame='reel'] #abyss {
+[data-frame='reel'] #abyss,
+[data-exporting='true'] #abyss {
   width: auto;
   height: auto;
 }
@@ -140,6 +143,14 @@ svg {
   font-size: var(--text-micro);
   color: var(--on-plate-muted);
   text-wrap: pretty;
+}
+/* the keyboard's version of the hint, while the scene has keyboard focus */
+.hint-keys,
+.room:has(.viewport:focus-visible) .hint-pointer {
+  display: none;
+}
+.room:has(.viewport:focus-visible) .hint-keys {
+  display: inline;
 }
 .readout {
   position: absolute;
@@ -235,7 +246,8 @@ svg {
 .tool {
   padding: 0;
 }
-.tool.record {
+.tool.record,
+.tool.labelled {
   padding: 0 var(--space-md);
 }
 .seg svg {
@@ -283,17 +295,21 @@ svg {
   opacity: 0;
 }
 
-/* the glyph set toggle: A or 字, the one in use is bright */
+/* the glyph set toggle: A or 字, the one in use is bright, and pressed (字) fills like a
+   selected segment, so the state never rests on the two glyphs' colours alone */
 .glyph-toggle {
   gap: 1px;
   font-size: var(--text-label);
+}
+.glyph-toggle[aria-pressed='true'] {
+  background: var(--control-selected);
 }
 .glyph-toggle .glyph-zi,
 .glyph-toggle[aria-pressed='true'] .glyph-a {
   color: var(--on-plate-off);
 }
 .glyph-toggle[aria-pressed='true'] .glyph-zi {
-  color: var(--on-plate);
+  color: var(--on-control-selected);
 }
 
 /* Export Reel */
@@ -320,18 +336,22 @@ svg {
   opacity: 0.4;
   pointer-events: none;
 }
+[data-exporting='true'] :is(.title, .readout) {
+  visibility: hidden;
+}
 .export-note {
   position: absolute;
   z-index: var(--z-ui);
   left: 50%;
-  bottom: calc(max(var(--space-md), env(safe-area-inset-bottom)) + 64px);
+  /* set from the rail's measured top, so a rail that wraps to two rows is never covered */
+  bottom: var(--above-rail, calc(max(var(--space-md), env(safe-area-inset-bottom)) + 64px));
   translate: -50% 0;
   width: max-content;
   max-width: calc(100% - 2 * var(--space-md));
   padding: var(--space-xs) var(--space-md);
   font-size: var(--text-micro);
   color: var(--on-plate-muted);
-  background: var(--plate);
+  background: var(--plate-solid);
   border: 1px solid transparent;
   border-radius: var(--radius-control);
   box-shadow: var(--ring);
@@ -342,15 +362,19 @@ svg {
 .notice {
   position: absolute;
   z-index: var(--z-ui);
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
   left: 50%;
-  top: calc(max(var(--space-md), env(safe-area-inset-top)) + 64px);
+  /* set from the title and readout plates' measured bottoms */
+  top: var(--below-plates, calc(max(var(--space-md), env(safe-area-inset-top)) + 64px));
   translate: -50% 0;
   width: max-content;
   max-width: min(32rem, 100% - 2 * var(--space-md));
   padding: var(--space-sm) var(--space-md);
   font-size: var(--text-label);
   color: var(--on-plate);
-  background: var(--plate);
+  background: var(--plate-solid);
   border: 1px solid transparent;
   border-radius: var(--radius-control);
   box-shadow: var(--shadow-plate);
@@ -377,7 +401,13 @@ svg {
     }
   }
 }
+/* an error keeps a dismiss button, so it nests like the rail: 4 px around an 8 px control */
+.notice[data-kind='error'] {
+  padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-md);
+  border-radius: var(--radius-plate);
+}
 .notice[hidden],
+.notice-x[hidden],
 .drop[hidden],
 .fallback[hidden],
 .export-note[hidden] {
@@ -490,7 +520,8 @@ svg {
     color: var(--link-hover);
   }
 }
-.sheet-x {
+.sheet-x,
+.notice-x {
   display: inline-grid;
   place-items: center;
   width: 44px;
@@ -505,8 +536,14 @@ svg {
     background-color var(--dur-fast) var(--ease-out),
     scale var(--dur-fast) ease-out;
 }
+.notice-x {
+  flex: none;
+  margin: 0;
+  color: var(--on-plate-muted);
+}
 @media (hover: hover) {
-  .sheet-x:hover {
+  .sheet-x:hover,
+  .notice-x:hover {
     background: var(--control-hover);
   }
 }
@@ -540,6 +577,7 @@ svg {
 }
 @media (prefers-reduced-motion: no-preference) {
   .sheet-x:active,
+  .notice-x:active,
   .button-solid:active {
     scale: 0.96;
   }

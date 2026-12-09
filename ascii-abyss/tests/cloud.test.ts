@@ -3,6 +3,7 @@ import { offAngle, takePose, LOCK_AT, HOLD_UNTIL } from '../src/camera';
 import { buildCloud, glyphPosition, shade, srgbToLinear, type Grid } from '../src/cloud';
 import { BUDGET, BUDGET_MAX, BUDGET_MIN, COLS, FAR, KEY_DIST, NEAR, ROWS, TAKE, TAN_X, TAN_Y } from '../src/config';
 import { setWebmDuration } from '../src/reel';
+import { fitFrame, pictureBounds } from '../src/ui/fit';
 
 /** A dial-like test picture: a bright ring and face on black, with a dark gap between. */
 function discGrid(): Grid {
@@ -143,5 +144,35 @@ describe('the Reel file', () => {
     const infoAt = header.length + 12;
     expect(bytes[infoAt + 4]).toBe(0x80 | (7 + 11));
     expect([...bytes.slice(-cluster.length)]).toEqual(cluster);
+  });
+});
+
+describe('the frame fit', () => {
+  // A 768 × 1024 tablet: the key frame is 576 × 1024, centred.
+  const W = 768;
+  const H = 1024;
+  /** A picture lit in rows r0..r1-1 and the middle half of the columns. */
+  function lit(r0: number, r1: number): Grid {
+    const light = new Float32Array(COLS * ROWS);
+    for (let r = r0; r < r1; r++) light.fill(1, r * COLS + COLS / 4, r * COLS + (3 * COLS) / 4);
+    return { cols: COLS, rows: ROWS, rgb: new Float32Array(COLS * ROWS * 3), light };
+  }
+  const title = (bottom: number) => ({ left: 16, top: 16, right: 370, bottom });
+
+  it('leaves the frame alone when no plate covers the picture', () => {
+    expect(fitFrame(W, H, pictureBounds(lit(22, 198)), [title(89)], 8)).toEqual({ shift: 0, scale: 1 });
+  });
+
+  it('moves the picture down from under a plate at the top, without shrinking it', () => {
+    const f = fitFrame(W, H, pictureBounds(lit(11, 187)), [title(89)], 8);
+    expect(f.scale).toBe(1);
+    expect(f.shift).toBeCloseTo(89 + 8 - (11 / ROWS) * H);
+  });
+
+  it('shrinks it only when it is taller than the room between the plates', () => {
+    const rail = { left: 200, top: 940, right: 560, bottom: 1000 };
+    const f = fitFrame(W, H, pictureBounds(lit(0, ROWS)), [title(96), rail], 8);
+    expect(f.scale).toBeCloseTo((940 - 8 - (96 + 8)) / H);
+    expect(H / 2 - (H / 2) * f.scale + f.shift).toBeCloseTo(96 + 8);
   });
 });

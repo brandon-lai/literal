@@ -11,6 +11,7 @@ import { Stage, type Look, type Pose } from './render/stage';
 import { buildStrays, tintStrays, type Strays } from './render/strays';
 import { exportReel, reelSupport, type ReelJob } from './reel';
 import { describe, PICTURES, spokenFor, type PictureKey } from './ui/describe';
+import { fitFrame, pictureBounds } from './ui/fit';
 
 /*
  * Modes, from the query string:
@@ -154,6 +155,28 @@ async function boot(): Promise<void> {
       size.h = Math.max(1, Math.round(r.height * dpr));
     }
     stage.setSize(size.w, size.h);
+    fitPicture();
+  }
+  let bounds = pictureBounds(grid);
+  const plates = [...document.querySelectorAll<HTMLElement>('.title, .readout, .rail')];
+  /**
+   * Keep the picture out from under the plates (interactive only: the Reel frame has none),
+   * and hang the notices just clear of them, however the title and the rail wrap.
+   */
+  function fitPicture(): void {
+    if (RECORD) return;
+    const r = viewport.getBoundingClientRect();
+    if (r.height < 1) return;
+    const rects = plates.map((p) => p.getBoundingClientRect());
+    const [title, readout, rail] = rects;
+    root.style.setProperty('--below-plates', `${Math.round(Math.max(title.bottom, readout.bottom) - r.top) + 8}px`);
+    root.style.setProperty('--above-rail', `${Math.round(r.bottom - rail.top) + 8}px`);
+    if (REEL || exporting) {
+      stage.setFit(0, 1);
+      return;
+    }
+    const fit = fitFrame(r.width, r.height, bounds, rects, 8);
+    stage.setFit(Math.round(fit.shift * (size.h / r.height)), fit.scale);
   }
   measure();
 
@@ -279,6 +302,8 @@ async function boot(): Promise<void> {
     stage.setStrays(strays);
     grid = next;
     picture = label;
+    bounds = pictureBounds(next);
+    fitPicture();
     if (!RECORD && !reduced.matches && !frozen) {
       arriveFrom = performance.now();
       stage.arrive = 0;
@@ -294,6 +319,7 @@ async function boot(): Promise<void> {
     hook.lastRebuild = times;
     root.dataset.picture = label;
     onPicture();
+    clearError();
     return times;
   }
 
@@ -310,8 +336,8 @@ async function boot(): Promise<void> {
       const next = await gridFromFile(file);
       return await rebuild(next, 'yours', t0, performance.now() - t0);
     } catch (e) {
-      if (e instanceof DecodeError) notice('That file isn’t an image this browser can open. Try a JPEG, PNG or WebP.');
-      else notice('Something went wrong reading that image.');
+      if (e instanceof DecodeError) notice('That file isn’t an image this browser can open. Try a JPEG, PNG or WebP.', { error: true });
+      else notice('Couldn’t read that image. Try another file, or reload the page.', { error: true });
       return null;
     }
   }
@@ -420,6 +446,7 @@ async function boot(): Promise<void> {
         set: glyphs.set,
         buffer: [gl.drawingBufferWidth, gl.drawingBufferHeight],
         css: [canvas.clientWidth, canvas.clientHeight],
+        fit: { ...stage.fit },
         dpr: devicePixelRatio,
         renderer: dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
         pose: RECORD ? takePose(takeTime(performance.now())) : orbit.pose,
@@ -450,6 +477,14 @@ async function boot(): Promise<void> {
     redraw();
     if (frozen) draw(performance.now());
   }).observe(REEL ? document.body : viewport);
+  // The plates change size when the bundled face arrives and when the hint swaps for the keyboard one.
+  if (!RECORD) {
+    const replate = new ResizeObserver(() => {
+      fitPicture();
+      redraw();
+    });
+    for (const p of plates) replate.observe(p);
+  }
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
@@ -479,14 +514,31 @@ async function boot(): Promise<void> {
 
   // ------------------------------------------------------------------ notices
   const noticeEl = $('#notice');
+  const noticeText = $('[data-notice-text]');
+  const noticeX = $<HTMLButtonElement>('[data-action=dismiss]');
   let noticeTimer = 0;
-  function notice(text: string, ms = 6000): void {
-    noticeEl.textContent = text;
+  /** A line over the canvas. News goes after 6 s; an error stays until it is dismissed or put right. */
+  function notice(text: string, { error = false } = {}): void {
+    noticeText.textContent = text;
+    noticeEl.dataset.kind = error ? 'error' : 'news';
+    noticeX.hidden = !error;
     noticeEl.hidden = false;
     say(text);
     clearTimeout(noticeTimer);
-    if (ms > 0) noticeTimer = window.setTimeout(() => (noticeEl.hidden = true), ms);
+    if (!error) noticeTimer = window.setTimeout(hideNotice, 6000);
   }
+  function hideNotice(): void {
+    clearTimeout(noticeTimer);
+    noticeEl.hidden = true;
+    noticeEl.dataset.kind = '';
+  }
+  function clearError(): void {
+    if (noticeEl.dataset.kind === 'error') hideNotice();
+  }
+  noticeX.addEventListener('click', () => {
+    hideNotice();
+    viewport.focus({ preventScroll: true });
+  });
 
   // ------------------------------------------------------------------ input
   if (RECORD) {
@@ -693,7 +745,6 @@ async function boot(): Promise<void> {
     const motionBtn = $<HTMLButtonElement>('[data-action=motion]');
     const setPaused = (p: boolean) => {
       paused = p;
-      motionBtn.setAttribute('aria-pressed', String(p));
       motionBtn.dataset.state = p ? 'paused' : 'playing';
       motionBtn.setAttribute('aria-label', p ? 'Play drift' : 'Pause drift');
       lastNow = performance.now();
@@ -709,6 +760,9 @@ async function boot(): Promise<void> {
 
     // Export.
     const exportBtn = $<HTMLButtonElement>('[data-action=export]');
+    // While the take records it drives the camera, so everything but Stop is out of reach,
+    // for the keyboard and screen readers as well as the pointer.
+    const locked = [viewport, ...[...$('.rail').children].filter((e) => e !== exportBtn)] as HTMLElement[];
     const support = reelSupport();
     if (!support) {
       exportBtn.disabled = true;
@@ -723,7 +777,8 @@ async function boot(): Promise<void> {
       }
       exporting = true;
       root.dataset.exporting = 'true';
-      exportBtn.setAttribute('aria-pressed', 'true');
+      for (const e of locked) e.inert = true;
+      clearError();
       exportBtn.querySelector('[data-label]')!.textContent = 'Stop';
       measure();
       frozen = null;
@@ -749,7 +804,7 @@ async function boot(): Promise<void> {
       reelJob = null;
       exporting = false;
       root.dataset.exporting = 'false';
-      exportBtn.setAttribute('aria-pressed', 'false');
+      for (const e of locked) e.inert = false;
       exportBtn.querySelector('[data-label]')!.textContent = 'Export Reel';
       progress.textContent = '';
       measure();
@@ -766,11 +821,11 @@ async function boot(): Promise<void> {
         hook.lastReel = { bytes: result.blob.size, seconds: result.seconds, mime: support.mime };
         notice(`Saved ${a.download}: ${(result.blob.size / 1e6).toFixed(1)} MB, 1080 × 1920, ${result.seconds.toFixed(1)} s.`);
       } else if (result.reason === 'hidden') {
-        notice('Recording stopped because the tab was hidden. Keep it in front for the whole 20 seconds.');
+        notice('Recording stopped because the tab was hidden. Export again, and keep this tab in front for all 20 seconds.', { error: true });
       } else if (result.reason === 'cancelled') {
         notice('Recording stopped. Nothing was saved.');
       } else {
-        notice('The recording failed in this browser.');
+        notice('The recording failed. Try Export Reel again, or reload the page.', { error: true });
       }
     });
 

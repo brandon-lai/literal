@@ -36,7 +36,7 @@ For frame comparisons, `window.__abyss.renderAt(t)` draws time `t` and returns `
 | --- | --- | --- |
 | Turn around the cloud | Drag, or one finger | Arrow keys, 3° a press; with Shift, 0.5° |
 | Fly in and out | Wheel or pinch | `+` or `=` in, `-` out |
-| Line up the picture | Let go near the key view and it pulls you in, or press the line-up button | K or Enter |
+| Line up the picture | Let go near the key view and it pulls you in, or press Line up | K or Enter |
 | Scatter the letters again | | R |
 | Change the picture | Dial, Tree, or Yours to choose a file; or drop an image anywhere on the page | Tab to the buttons |
 | Pause the drift, switch to Chinese characters, About | The buttons in the toolbar | Tab to them; Escape closes About |
@@ -165,6 +165,7 @@ From the PRD's playbook:
 - **Export Reel records the take**, not the live session. It plays the 20-second take of the current picture at 1080×1920, so a dropped image becomes a Reel in one press.
 - **Dropped images are fitted, not cropped.** A picture that isn't 9:16 is letterboxed on black, so none of it is lost, and transparent pixels are void.
 - **The interface draws at up to 2×** device pixels, so a 3× phone keeps 60 fps. Record mode and Export Reel always draw exactly 1080×1920.
+- **The picture moves out from under the interface.** The PRD's frame is fixed. In the interactive scene the view is shifted, and shrunk if it has to be, so the title, the readout and the controls never sit over the picture at the key view: at 768×1024 the dial sits 31 px lower than centre. The key view stays exact, because only the camera's view window moves. Record mode, `?frame=reel` and the exported Reel use the PRD's frame unchanged.
 - **Out of scope:** v2 video input, sound, accounts and sharing.
 
 ## Licences

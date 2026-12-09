@@ -246,14 +246,39 @@ export class Stage {
     geo.instanceCount = s.count;
   }
 
+  private readonly buffer = { w: 1, h: 1 };
+  /** Set through setFit. */
+  readonly fit = { shift: 0, scale: 1 };
+
   /** Size the drawing buffer and fit the 9:16 key frame inside it ("contain"). */
   setSize(width: number, height: number): void {
     this.renderer.setSize(width, height, false);
     this.composer.setSize(width, height, false);
+    this.buffer.w = width;
+    this.buffer.h = height;
+    this.frame();
+  }
+
+  /**
+   * Move the key frame down by `shift` buffer pixels and shrink it by `scale`, so the plates
+   * over the canvas never cover the picture. Every glyph goes through the same projection, so
+   * the key view stays exact.
+   */
+  setFit(shift: number, scale: number): void {
+    if (shift === this.fit.shift && scale === this.fit.scale) return;
+    this.fit.shift = shift;
+    this.fit.scale = scale;
+    this.frame();
+  }
+
+  private frame(): void {
+    const { w: width, h: height } = this.buffer;
     const aspect = width / height;
-    const tanHalf = aspect < KEY_ASPECT ? (TAN_Y * KEY_ASPECT) / aspect : TAN_Y;
+    const tanHalf = (aspect < KEY_ASPECT ? (TAN_Y * KEY_ASPECT) / aspect : TAN_Y) / this.fit.scale;
     this.camera.aspect = aspect;
     this.camera.fov = (Math.atan(tanHalf) * 360) / Math.PI;
+    if (this.fit.shift !== 0) this.camera.setViewOffset(width, height, 0, -this.fit.shift, width, height);
+    else this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
     this.shared.uPxPerUnit.value = height / (2 * tanHalf);
     // Glyphs taller than a twentieth of the frame start to fade; by three times that they are gone.

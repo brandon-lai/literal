@@ -30,7 +30,7 @@
 
       <header class="plate title ui">
         <h1>ASCII Abyss</h1>
-        <p class="hint">Drag to turn. Find the angle where the letters line up.</p>
+        <p class="hint"><span class="hint-pointer">Drag to turn. Find the angle where the letters line up.</span><span class="hint-keys">Arrow keys turn, + and − fly. K lines the letters up.</span></p>
       </header>
 
       <p class="readout ui" aria-hidden="true"><span class="readout-dot"></span><span data-readout></span></p>
@@ -45,10 +45,11 @@
           </button>
         </div>
         <span class="rail-divider" aria-hidden="true"></span>
-        <button type="button" class="tool" data-action="align" aria-label="Line up (K)">
+        <button type="button" class="tool labelled" data-action="align" aria-keyshortcuts="K">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" /><line x1="22" x2="18" y1="12" y2="12" /><line x1="6" x2="2" y1="12" y2="12" /><line x1="12" x2="12" y1="6" y2="2" /><line x1="12" x2="12" y1="22" y2="18" /></svg>
+          <span>Line up</span>
         </button>
-        <button type="button" class="tool" data-action="motion" aria-label="Pause drift" aria-pressed="false" data-state="playing">
+        <button type="button" class="tool" data-action="motion" aria-label="Pause drift" data-state="playing">
           <svg class="swap icon-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="14" y="4" width="4" height="16" rx="1" /><rect x="6" y="4" width="4" height="16" rx="1" /></svg>
           <svg class="swap icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5a2 2 0 0 1 3.008-1.728l9.997 6.998a2 2 0 0 1 .003 3.458l-10 7A2 2 0 0 1 6 19z" /></svg>
         </button>
@@ -56,7 +57,7 @@
           <span class="glyph-a" aria-hidden="true">A</span><span class="glyph-zi" aria-hidden="true" lang="zh-Hant">字</span>
         </button>
         <span class="rail-divider" aria-hidden="true"></span>
-        <button type="button" class="tool record" data-action="export" aria-pressed="false">
+        <button type="button" class="tool record" data-action="export">
           <span class="record-dot" aria-hidden="true"></span>
           <span data-label>Export Reel</span>
           <span class="progress" data-progress></span>
@@ -72,7 +73,12 @@
       <div id="drop" class="drop" hidden aria-hidden="true">
         <p>Drop to hide your image in the dark</p>
       </div>
-      <p id="notice" class="notice ui" hidden></p>
+      <div id="notice" class="notice ui" hidden>
+        <p data-notice-text></p>
+        <button type="button" class="notice-x" data-action="dismiss" aria-label="Dismiss" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>
+        </button>
+      </div>
       <p id="status" class="sr-only" role="status"></p>
     </main>
 
