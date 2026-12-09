@@ -5,7 +5,7 @@ import msdfUrl from './assets/glyphs/msdf.png';
 import { clampCam, clampW, FULL, MAX_ZOOM, zoomAbout, type Cam } from './camera';
 import { attach } from './interact';
 import { charAt, pose, type Pose } from './landscape/anim';
-import { H, type Glyph, type Scene } from './landscape/types';
+import { H, W, type Glyph, type Scene } from './landscape/types';
 import { pick } from './pick';
 import { frameHash, loadBitmap } from './render/gl';
 import { DEFAULT_WASH, WASHES, type WashKey } from './render/palette';
@@ -362,6 +362,7 @@ async function boot(): Promise<void> {
   /** The label steps away once you zoom in, and the zoom tools disable at their limits. */
   let chrome = '';
   function syncChrome(): void {
+    syncRing();
     const target = anim ? anim.to : cam;
     const zoomed = cam.w < 0.985;
     const atMax = target.w <= (1 / MAX_ZOOM) * 1.001;
@@ -379,6 +380,17 @@ async function boot(): Promise<void> {
     set('zoom-in', atMax);
     set('zoom-out', atFull);
     set('reset', atFull);
+  }
+
+  /** The painting's edges on screen, clamped to the window, for the canvas's focus ring. */
+  let ring = '';
+  function syncRing(): void {
+    const a = toScreen(cam, 0, 0);
+    const b = toScreen(cam, W, H);
+    const inset = [a.y, stage.cssW - b.x, stage.cssH - b.y, a.x].map((v) => `${Math.max(0, v).toFixed(1)}px`).join(' ');
+    if (inset === ring) return;
+    ring = inset;
+    viewport.style.setProperty('--ring-inset', inset);
   }
 
   function loop(now: number): void {
@@ -897,6 +909,7 @@ async function boot(): Promise<void> {
         case 'about':
           $('#about-desc').innerHTML = desc.innerHTML;
           about.showModal();
+          sheetMore();
           break;
         case 'close-about':
           about.close();
@@ -907,9 +920,27 @@ async function boot(): Promise<void> {
       redraw();
     });
     about.addEventListener('click', (e) => {
+      // A contents link scrolls the sheet to its heading and moves focus there, without
+      // touching the address or the history.
+      const link = (e.target as Element).closest<HTMLAnchorElement>('.sheet-toc a');
+      if (link) {
+        e.preventDefault();
+        const heading = about.querySelector<HTMLElement>(link.hash);
+        heading?.scrollIntoView({ block: 'start', behavior: reduced.matches ? 'auto' : 'smooth' });
+        heading?.focus({ preventScroll: true });
+        return;
+      }
       // A click on the backdrop lands on the dialog element itself.
       if (e.target === about) about.close();
     });
+    // The foot's rule shows only while there is more of the sheet below it.
+    const sheetMore = () => {
+      about.dataset.more = String(about.scrollTop + about.clientHeight < about.scrollHeight - 1);
+    };
+    about.addEventListener('scroll', sheetMore, { passive: true });
+    const sheetSize = new ResizeObserver(sheetMore);
+    sheetSize.observe(about);
+    sheetSize.observe($('.sheet-body'));
   }
 
   // ------------------------------------------------------------------ go

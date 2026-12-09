@@ -286,14 +286,18 @@ and bottom margins grow to hold it. The painting gives up only that much room. I
 the dictionary's headings break at a soft hyphen when its box is too narrow for them
 whole, so the table fits a 320 px screen; it scrolls sideways in its own box only when it
 still can't fit, and only then joins the tab order.
-The sheet's foot, with its Close button, sticks to the bottom of the sheet under a ruled
-top, so the text visibly runs on beneath it: the cue that the dictionary and the sources
-lie below doesn't depend on a scrollbar, which macOS, iOS and Android hide until you
-scroll. Zooming in is stepping close, so the label fades away and the rail floats over the
-paper on its own plate. The one thing allowed over the painting at full view is the notice
-line above the rail. It says why an action did nothing and leaves after 6 s, or says
-"Painting a new landscape…" for as long as a new painting takes. The status region says the
-same to a screen reader.
+Under its title, About lists what else it holds, This painting · The characters · Sources,
+as links that scroll the sheet to each heading and move focus there without touching the
+address. That is the cue that more lies below. It doesn't depend on a scrollbar, which
+macOS, iOS and Android hide until you scroll, or on where the sheet's lower edge happens to
+cut the text. The foot, with its Close button, sticks to the bottom of the sheet, and its
+ruled top shows only while there is more below, so the opening view and the end look
+different. On a window under 420 px tall the pinned foot would cover a third of the sheet,
+so there it sits at the end, after the text. Zooming in is stepping close, so the label
+fades away and the rail floats over the paper on its own plate. The one thing allowed over
+the painting at full view is the notice line above the rail. It says why an action did
+nothing and leaves after 6 s, or says "Painting a new landscape…" for as long as a new
+painting takes. The status region says the same to a screen reader.
 
 ## Controls
 
@@ -311,9 +315,10 @@ region announces the start and then the result.
 
 The painting is the first tab stop and the rail the second. The canvas fills the window,
 so the painting's focus ring is drawn on a layer above it
-(`.viewport:focus-visible::after`). At full view that layer is inset to the painting's
-box, which the page publishes as `--art-*`, so the ring frames the painting and not the
-window; zoomed in, where paper fills the window, it covers the window. Its outer 2 px band
+(`.viewport:focus-visible::after`). That layer is inset to the painting's edges on screen,
+clamped to the window, which the page publishes as `--ring-inset` whenever the camera moves.
+So at full view the ring frames the painting, and zoomed in it follows the paper out to the
+window's edge, reaching it only where the paper does. Its outer 2 px band
 is light cinnabar, which shows against the wall, and the 2 px inside it are dark cinnabar,
 which show on the paper.
 

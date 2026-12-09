@@ -101,16 +101,15 @@ dd {
   opacity: 0.55;
 }
 /* The canvas covers the viewport, so its focus ring is drawn on a layer above it: a light
-   cinnabar band that shows on the wall and a dark one inside it that shows on paper. At
-   full view it frames the painting; zoomed in, the painting fills the window and so does the ring. */
+   cinnabar band that shows on the wall and a dark one inside it that shows on paper. The
+   layer follows the painting's edges on screen, clamped to the window (main.ts publishes
+   them as --ring-inset whenever the camera moves), so at full view it frames the painting
+   and, zoomed in, it reaches the window's edge only where the paper does. */
 .viewport::after {
   content: '';
   position: absolute;
-  inset: var(--art-t, 0px) calc(100% - var(--art-r, 100%)) var(--art-b, 0px) var(--art-l, 0px);
+  inset: var(--ring-inset, var(--art-t, 0px) calc(100% - var(--art-r, 100%)) var(--art-b, 0px) var(--art-l, 0px));
   pointer-events: none;
-}
-[data-zoomed='true'] .viewport::after {
-  inset: 0;
 }
 .viewport:focus-visible::after {
   outline: 2px solid var(--focus-on-wall);
@@ -545,6 +544,35 @@ dd {
   font-weight: 700;
   line-height: 1.35;
   text-wrap: balance;
+  /* Where a contents link scrolls it to: just below the sheet's top edge, not flush with it. */
+  scroll-margin-block-start: var(--space-lg);
+}
+/* Under the title, what else the sheet holds: the cue that there is more below, whatever
+   the window's height and wherever the sheet's lower edge happens to cut the text. */
+.sheet .sheet-toc ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-sm);
+  padding: 0;
+  margin-top: calc(-1 * var(--space-sm));
+  list-style: none;
+  font-size: var(--text-label);
+}
+.sheet-toc li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+/* After each link but the last, so a line that wraps ends on a dot and never starts with one. */
+.sheet-toc li:not(:last-child)::after {
+  content: '·';
+  content: '·' / '';
+  color: var(--text-muted);
+}
+.sheet-toc a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
 }
 .sheet p,
 .sheet li {
@@ -596,8 +624,8 @@ dd {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-/* Pinned to the sheet's lower edge, so Close stays in reach and the text visibly runs on
-   beneath it while there is more to read. */
+/* Pinned to the sheet's lower edge, so Close stays in reach. Its rule shows only while
+   there is more of the sheet below it (main.ts sets data-more), so the end looks like one. */
 .sheet-foot {
   position: sticky;
   bottom: 0;
@@ -606,7 +634,21 @@ dd {
   margin: var(--space-xl) calc(-1 * var(--pad-x)) calc(-1 * var(--pad-y));
   padding: var(--space-md) var(--pad-x);
   background: var(--card);
+  box-shadow: 0 -1px 0 transparent;
+  transition: box-shadow var(--dur-fast) ease-out;
+}
+.sheet[data-more='true'] .sheet-foot {
   box-shadow: 0 -1px 0 var(--rule);
+}
+/* On a short window the pinned foot would cover a third of the sheet, so there it sits at
+   the sheet's end, after the text (the × at the top and Escape still close it). */
+@media (max-height: 420px) {
+  .sheet {
+    scroll-padding-block-end: 0;
+  }
+  .sheet-foot {
+    position: static;
+  }
 }
 .button-ink {
   min-height: 44px;

@@ -919,11 +919,23 @@ async function input() {
     await b.key('0');
     await sleep(900);
     check('keyboard: 0 returns to the whole painting', Math.abs((await b.eval('__ink.cam()')).w - 1) < 1e-6);
+    // The focus ring traces the paper's edges on screen, clamped to the window.
+    const RING = `(() => {
+      const v = document.querySelector('#viewport'), cs = getComputedStyle(v, '::after');
+      const [w, h] = __ink.info().css, a = __ink.toScreen(0, 0), b = __ink.toScreen(${W}, ${H});
+      const want = [a.y, w - b.x, h - b.y, a.x].map((x) => Math.max(0, x));
+      const got = [cs.top, cs.right, cs.bottom, cs.left].map(parseFloat);
+      return { want, got, off: Math.max(...want.map((x, i) => Math.abs(x - got[i]))), ring: cs.outlineStyle !== 'none' && v.matches(':focus-visible') };
+    })()`;
+    const ring0 = await b.eval(RING);
+    check('keyboard: at full view the focus ring frames the painting', ring0.ring && ring0.off <= 1 && ring0.want[3] > 0, `inset ${ring0.got.map((x) => x.toFixed(1)).join(' ')} px; painting ${ring0.want.map((x) => x.toFixed(1)).join(' ')}`);
     const k0 = await b.eval('__ink.cam()');
     await b.key('=');
     await sleep(700);
     const k1 = await b.eval('__ink.cam()');
     check('keyboard: = zooms in', k1.w < k0.w * 0.8, `w ${k0.w.toFixed(3)} → ${k1.w.toFixed(3)}`);
+    const ring1 = await b.eval(RING);
+    check('keyboard: zoomed in, the ring follows the paper to the window’s edge and no further', ring1.ring && ring1.off <= 1, `inset ${ring1.got.map((x) => x.toFixed(1)).join(' ')} px; paper on screen ${ring1.want.map((x) => x.toFixed(1)).join(' ')}`);
     await b.key('+', 8);
     await sleep(700);
     const k2 = await b.eval('__ink.cam()');
@@ -1260,17 +1272,55 @@ async function layout() {
       await sleep(700);
       const s = await b.eval(SHEET);
       check(`layout ${name}: About never scrolls sideways and cuts no line off`, s.open && s.sw <= s.w && s.left === 0 && s.page <= 0 && s.cut.length === 0, `sheet ${s.w} px, content ${s.sw} px, scrolled ${s.left} px${s.cut.length ? `; cut off: ${s.cut.join(' | ')}` : ''}`);
+      // The cue that more lies below: the contents line is in view as the sheet opens, and
+      // the foot's rule shows only while there is more below it.
+      const FOOT = `(() => {
+        const s = document.querySelector('#about'), toc = s.querySelector('.sheet-toc'), foot = s.querySelector('.sheet-foot');
+        const sr = s.getBoundingClientRect(), tr = toc.getBoundingClientRect(), fr = foot.getBoundingClientRect();
+        return { top: s.scrollTop, more: s.dataset.more, overflows: s.scrollHeight > s.clientHeight + 1, toc: tr.top >= sr.top - 0.5 && tr.bottom <= Math.min(fr.top, sr.bottom) + 0.5,
+          rule: !/rgba\\(0, 0, 0, 0\\)|transparent/.test(getComputedStyle(foot).boxShadow) };
+      })()`;
+      const rest = await b.eval(FOOT);
+      await b.eval(`(() => { const s = document.querySelector('#about'); s.scrollTop = s.scrollHeight; })()`);
+      await sleep(400);
+      const end = await b.eval(FOOT);
+      await b.eval(`document.querySelector('#about').scrollTop = 0`);
+      await sleep(400);
+      check(
+        `layout ${name}: About opens with its contents in view, and its foot is ruled only while there is more below`,
+        rest.top === 0 && rest.toc && rest.more === String(rest.overflows) && rest.rule === rest.overflows && end.more === 'false' && !end.rule,
+        `opening view: contents ${rest.toc ? 'in view' : 'NOT in view'}, ${rest.overflows ? 'more below' : 'all of it shown'}, more ${rest.more}, rule ${rest.rule}; at the end: more ${end.more}, rule ${end.rule}`,
+      );
+      // A contents link, clicked: the sheet scrolls to its heading and focus moves there, with no history entry.
+      const hist0 = await b.eval('[history.length, location.href]');
+      const link = await b.eval(`(() => { const r = document.querySelector('#about .sheet-toc li:last-child a').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+      await b.mouse('mouseMoved', link[0], link[1]);
+      await b.mouse('mousePressed', link[0], link[1], { button: 'left', buttons: 1, clickCount: 1 });
+      await b.mouse('mouseReleased', link[0], link[1], { button: 'left', clickCount: 1 });
+      await sleep(1200);
+      const went = await b.eval(`(() => {
+        const s = document.querySelector('#about'), hd = s.querySelector('#about-sources'), foot = s.querySelector('.sheet-foot');
+        const sr = s.getBoundingClientRect(), r = hd.getBoundingClientRect();
+        return { focus: document.activeElement === hd, shown: r.top >= sr.top - 0.5 && r.bottom <= Math.min(foot.getBoundingClientRect().top, sr.bottom) + 0.5, scrolled: s.scrollTop, len: history.length, href: location.href };
+      })()`);
+      check(
+        `layout ${name}: a contents link scrolls to its heading and moves focus there, leaving the address alone`,
+        went.focus && went.shown && went.scrolled > 0 && went.len === hist0[0] && went.href === hist0[1],
+        `Sources ${went.shown ? 'in view' : 'NOT in view'} after scrolling ${Math.round(went.scrolled)} px, focus ${went.focus ? 'on it' : 'elsewhere'}, history ${hist0[0]} → ${went.len}`,
+      );
+      await b.eval(`document.querySelector('#about').scrollTop = 0`);
+      await sleep(300);
       if (s.wrapSw > s.wrapW) {
         // The dictionary is wider than the sheet: Tab reaches it and the arrow keys scroll it.
         await b.eval(`document.querySelector('#dictionary').scrollIntoView({ block: 'center' })`);
-        await b.eval(`document.querySelector('#about .sheet-x').focus()`);
+        await b.eval(`document.querySelector('#about .sheet-toc li:last-child a').focus()`);
         await b.key('Tab');
         const focused = await b.eval(`document.activeElement.id`);
         for (let i = 0; i < 4; i++) await b.key('ArrowRight');
         await sleep(300);
         const scrolled = await b.eval(`document.querySelector('#dictionary').scrollLeft`);
         await b.shot(join(dir, `${w}x${h}-${px}px-about.png`));
-        check(`layout ${name}: the dictionary scrolls in its own box, by keyboard too`, s.tab === '0' && focused === 'dictionary' && scrolled > 0, `table ${s.wrapSw} px in ${s.wrapW} px; Tab from the close button reaches ${focused || 'nothing'}; arrows scrolled it ${scrolled} px`);
+        check(`layout ${name}: the dictionary scrolls in its own box, by keyboard too`, s.tab === '0' && focused === 'dictionary' && scrolled > 0, `table ${s.wrapSw} px in ${s.wrapW} px; Tab from the contents line reaches ${focused || 'nothing'}; arrows scrolled it ${scrolled} px`);
       } else {
         await b.shot(join(dir, `${w}x${h}-${px}px-about.png`));
         check(`layout ${name}: a dictionary that fits stays out of the tab order`, s.tab === null, `table ${s.wrapSw} px in ${s.wrapW} px`);
