@@ -268,6 +268,8 @@ async function boot(): Promise<void> {
   };
 
   // ------------------------------------------------------------------ rebuilds
+  /** Set by the interface, so the picture buttons follow every rebuild, the hook's included. */
+  let onPicture = (): void => {};
   async function rebuild(next: Grid, label: PictureKey | 'yours', t0: number, decodeMs: number): Promise<RebuildTimes> {
     const t1 = performance.now();
     cloud = buildCloud(next, glyphs.ramp, { seed: seedNum, budget: BUDGET });
@@ -291,6 +293,7 @@ async function boot(): Promise<void> {
     const times = { decode: decodeMs, build: t2 - t1, upload: t3 - t2, total: t3 - t0, glyphs: cloud.count };
     hook.lastRebuild = times;
     root.dataset.picture = label;
+    onPicture();
     return times;
   }
 
@@ -622,6 +625,7 @@ async function boot(): Promise<void> {
       for (const b of pictureButtons) b.setAttribute('aria-pressed', String(b.dataset.picture === picture));
     };
     markPicture();
+    onPicture = markPicture;
     for (const b of pictureButtons) {
       b.addEventListener('click', async () => {
         const key = b.dataset.picture as PictureKey | 'yours';
@@ -630,7 +634,6 @@ async function boot(): Promise<void> {
           return;
         }
         await setPicture(key);
-        markPicture();
         say(`${PICTURES[key].name}. ${orbit.locked ? PICTURES[key].spoken : 'Find the angle where the letters line up.'}`);
       });
     }
@@ -640,7 +643,6 @@ async function boot(): Promise<void> {
       fileInput.value = '';
       if (!f) return;
       const r = await fromFile(f);
-      markPicture();
       if (r) say(`Your image is in the cloud: ${r.glyphs.toLocaleString('en')} letters.`);
     });
 
@@ -672,7 +674,6 @@ async function boot(): Promise<void> {
       const f = e.dataTransfer?.files?.[0];
       if (!f) return;
       const r = await fromFile(f);
-      markPicture();
       if (r) say(`Your image is in the cloud: ${r.glyphs.toLocaleString('en')} letters.`);
     });
 

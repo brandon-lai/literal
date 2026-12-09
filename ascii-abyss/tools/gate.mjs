@@ -314,13 +314,18 @@ async function key() {
     await sleep(1200);
     check('key: the tree button switches the picture and stays aligned', (await b.eval(`document.documentElement.dataset.aligned`)) === 'true');
     await b.shot(join(OUT, 'key', 'tree-390.png'));
-    // The canvas alone, without the interface, for the naming test.
+    // The canvas alone, without the interface, for the naming test: a clipped screenshot still
+    // composites the plates floating over the canvas, and they name the picture.
+    await b.eval(`document.querySelectorAll('.ui').forEach((e) => (e.style.visibility = 'hidden'))`);
     await b.eval('__abyss.view({yaw:0,pitch:0,dist:10}, 12)');
     const r = await rect(b, '#abyss');
     await b.shot(join(OUT, 'key', 'tree-390-canvas.png'), { x: r.x - r.w / 2, y: r.y - r.h / 2, width: r.w, height: r.h });
     await b.eval(`__abyss.setPicture('dial')`);
     await b.eval('__abyss.view({yaw:0,pitch:0,dist:10}, 12)');
     await b.shot(join(OUT, 'key', 'dial-390-canvas.png'), { x: r.x - r.w / 2, y: r.y - r.h / 2, width: r.w, height: r.h });
+    await b.eval(`document.querySelectorAll('.ui').forEach((e) => (e.style.visibility = ''))`);
+    const pressed = await b.eval(`document.querySelector('button[aria-pressed=true][data-picture]')?.dataset.picture`);
+    check('key: the picture buttons follow a picture set from the hook', pressed === 'dial', `pressed: ${pressed}`);
     const info = await b.eval('__abyss.info()');
     console.log(`  buffer ${info.buffer.join('x')} for ${info.css.map((v) => round(v, 1)).join('x')} CSS px at dpr ${info.dpr}`);
   } finally {
