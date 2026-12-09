@@ -1,8 +1,9 @@
 import atlasMeta from '../data/glyphs.json';
 import { Rng } from '../landscape/rng';
-import { H, Paint, type Glyph, type Landmarks, type Scene } from '../landscape/types';
+import { FALL_SAMPLES, H, type Landmarks } from '../landscape/types';
 import { SHIMMER } from '../landscape/rows';
 import { arrayTexture, program, uniforms, type Uniforms } from './gl';
+import { FLOATS, LAYERS, layer, sealGlyph, writeGlyph, type Packed } from './packed';
 import { FULLSCREEN_VS, GLYPH_FS, GLYPH_VS, PAPER_FS, SEAL_FS, SEAL_VS, WASH_FS } from './shaders';
 import { DEFAULT_WASH, filterOf, palette, WASHES, type WashKey } from './palette';
 
@@ -28,34 +29,25 @@ export interface Frame {
   hover: number;
 }
 
-const FLOATS = 16;
 const CELL_SCALE = atlasMeta.cell / atlasMeta.em;
-const SEAL_GLYPH = 0.74;
 
-// The font's own cells, then the emboldened ones (see BOLD in tools/build_glyphs.py).
-const cells: { key: string; mean: number[] }[] = [
-  ...atlasMeta.chars.map((c) => ({ key: c, mean: atlasMeta.metrics[c as keyof typeof atlasMeta.metrics].mean })),
-  ...Object.entries(atlasMeta.bold).map(([c, m]) => ({ key: `bold:${c}`, mean: m.mean })),
-];
-const layerOf = new Map(cells.map((c, i) => [c.key, i] as const));
 // Each cell's exact mean coverage and halos, for the coverage texture's 1x1 mip level.
-const coverMeans = Uint8Array.from(cells.flatMap((c) => [...c.mean.map(Math.round), 255]));
+const coverMeans = Uint8Array.from(
+  LAYERS.flatMap((l) => [
+    ...(l.bold ? atlasMeta.bold[l.char as keyof typeof atlasMeta.bold] : atlasMeta.metrics[l.char as keyof typeof atlasMeta.metrics]).mean.map(Math.round),
+    255,
+  ]),
+);
 
-export function layer(char: string, bold = false): number {
-  const i = layerOf.get(bold ? `bold:${char}` : char);
-  if (i === undefined) throw new Error(`no atlas cell for ${bold ? 'bold ' : ''}${char}`);
-  return i;
-}
-
-/** The seal's character, drawn as the scene's last instance so it lands on top. */
-export function sealGlyph(lm: Landmarks): Glyph {
-  const s = lm.seal;
-  return {
-    x: s.x, y: s.y, size: s.size * SEAL_GLYPH, rot: s.rot, char: '賴',
-    element: 'seal', part: 'seal', tone: 0.94, blur: 0, bleed: 0, birth: 0, depth: 1,
-    anim: 0, p: [0, 0, 0, 0], paint: Paint.Cinnabar,
-  };
-}
+/** Enough of a scene to draw every pass once before the first painting arrives (see `warm`). */
+const STAND_IN: Landmarks = {
+  hero: { x: 0.5, y: H / 2, size: 0.01, frame: 0.1 },
+  waterfall: { x0: 0.5, y0: 0.5, x1: 0.5, y1: 0.6 },
+  fallPath: { y0: 0.5, y1: 0.6, xs: Array.from({ length: FALL_SAMPLES }, () => 0.5) },
+  riverHead: { x: 0.5, y: 1 },
+  boat: { x: 0.5, y: 1.2 },
+  seal: { x: 0.5, y: H / 2, size: 0.05, rot: 0 },
+};
 
 export class Renderer {
   readonly gl: WebGL2RenderingContext;
@@ -121,30 +113,52 @@ export class Renderer {
     gl.bindVertexArray(null);
   }
 
-  /** Upload a scene. The seal's glyph is appended, so instance indices match `drawn`. */
-  setScene(scene: Scene): Glyph[] {
-    const drawn = [...scene.glyphs, sealGlyph(scene.landmarks)];
-    const data = new Float32Array(drawn.length * FLOATS);
-    drawn.forEach((g, i) => {
-      const o = i * FLOATS;
-      data.set([g.x, g.y, g.size, g.rot], o);
-      data.set(g.p, o + 4);
-      data.set([g.tone, g.blur, g.bleed, g.birth], o + 8);
-      data.set([layer(g.char, g.bold), g.anim, g.paint, g.depth], o + 12);
-    });
+  /** Upload a packed scene: its glyphs (the seal's last, so instance indices match), washes and depth. */
+  setScene(p: Packed): void {
     const gl = this.gl;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.instances);
-    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-    this.count = drawn.length;
-    this.landmarks = scene.landmarks;
+    gl.bufferData(gl.ARRAY_BUFFER, p.inst, gl.STATIC_DRAW);
+    this.count = p.inst.length / FLOATS;
+    this.landmarks = p.landmarks;
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     gl.bindTexture(gl.TEXTURE_2D, this.washTex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, scene.wash.w, scene.wash.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, scene.wash.data);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, p.wash.w, p.wash.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, p.wash.data);
     gl.bindTexture(gl.TEXTURE_2D, this.occTex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, scene.occ.w, scene.occ.h, 0, gl.RED, gl.UNSIGNED_BYTE, scene.occ.data);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, p.occ.w, p.occ.h, 0, gl.RED, gl.UNSIGNED_BYTE, p.occ.data);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
-    this.drops = splash(scene.seed);
-    return drawn;
+    this.drops = splash(p.seed);
+  }
+
+  /**
+   * Build every pass's GPU pipeline now: draw each pass once into one pixel with a stand-in
+   * glyph, then wait for the GPU. A program's first draw builds its pipeline, 30 to 120 ms
+   * on a Mac, which would otherwise land in the bloom or the take. Call it once, before the
+   * first painting arrives; the next full frame covers the pixel.
+   */
+  warm(): void {
+    if (this.landmarks) return;
+    const gl = this.gl;
+    const one = new Float32Array(FLOATS);
+    writeGlyph(one, 0, sealGlyph(STAND_IN));
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.instances);
+    gl.bufferData(gl.ARRAY_BUFFER, one, gl.STATIC_DRAW);
+    this.count = 1;
+    this.landmarks = STAND_IN;
+    const w = gl.drawingBufferWidth;
+    const h = gl.drawingBufferHeight;
+    gl.enable(gl.SCISSOR_TEST);
+    gl.scissor(0, 0, 1, 1);
+    const washOn = this.washOn;
+    this.washOn = true;
+    this.draw(
+      { cx: 0.5, cy: H / 2, scale: Math.min(w, h / H), zoom: 1, width: w, height: h },
+      { time: 0, bloom: 1e6, seal: { alpha: 1, scale: 1, splash: 1 }, hover: -1 },
+    );
+    this.washOn = washOn;
+    gl.disable(gl.SCISSOR_TEST);
+    gl.finish();
+    this.count = 0;
+    this.landmarks = null;
   }
 
   draw(view: View, frame: Frame): void {

@@ -6,6 +6,7 @@ import { clampCam, clampW, FULL, MAX_ZOOM, zoomAbout, type Cam } from './camera'
 import { attach } from './interact';
 import { charAt, pose, type Pose } from './landscape/anim';
 import { H, W, type Glyph, type Scene } from './landscape/types';
+import { GlyphTable, type Packed } from './render/packed';
 import { pick } from './pick';
 import { frameHash, loadBitmap } from './render/gl';
 import { DEFAULT_WASH, WASHES, type WashKey } from './render/palette';
@@ -14,7 +15,7 @@ import { compose } from './scene';
 import { buildSequence, DURATION, SEAL_AFTER_BLOOM, SEAL_AT, sealAt, type Sequence } from './sequence';
 import { dictionaryHtml } from './ui/about';
 import { announcement, Card, type Side } from './ui/card';
-import { describeHtml } from './ui/describe';
+import { describeHtml, grouped } from './ui/describe';
 import { rail } from './ui/rail';
 
 /*
@@ -44,6 +45,9 @@ const REEL_H = 1920;
 /** Where a still painting stops: mist part-way along, the water mid-shimmer. */
 const STILL_TIME = 6;
 const BUTTON_ZOOM = 1.6;
+/** How far from a glyph's box, in CSS px, the mouse (hover and click) and a finger still find it. */
+const MOUSE_SLOP = 4;
+const TOUCH_SLOP = 14;
 
 const root = document.documentElement;
 root.dataset.mode = RECORD ? 'record' : 'interactive';
@@ -69,7 +73,7 @@ export interface InkHook {
   info(): Record<string, unknown>;
   scene(): Scene | null;
   drawn(): readonly Glyph[];
-  /** The glyph under a point in CSS pixels of the viewport, as hover would find it. */
+  /** The glyph under a point in CSS pixels of the viewport, as hover finds it (slop defaults to the mouse's). */
   pickAt(x: number, y: number, slopPx?: number): { index: number; char: string; part: string } | null;
   /** Where drawn glyph `i` is at the current time, after drift, falls and sway, in world units. */
   poseOf(i: number): (Pose & { char: string }) | null;
@@ -121,11 +125,15 @@ async function boot(): Promise<void> {
     return;
   }
 
+  // The first painting is composed in a worker while the atlases load.
+  const first = compose(q.get('seed') || DEFAULT_SEED);
+  desc.innerHTML = describeHtml(document.querySelector('[data-count]')?.textContent ?? '');
   const bitmaps = await Promise.all([loadBitmap(msdfUrl), loadBitmap(coverUrl)]);
   const makeRenderer = () => {
     const r = new Renderer(gl, bitmaps[0], bitmaps[1]);
     r.wash = WASH;
     r.washOn = WASH_ON;
+    r.warm();
     return r;
   };
   let renderer = makeRenderer();
@@ -245,8 +253,8 @@ async function boot(): Promise<void> {
 
   // ------------------------------------------------------------------ state
   let seed = q.get('seed') || DEFAULT_SEED;
-  let scene: Scene | null = null;
-  let drawn: Glyph[] = [];
+  let scene: Packed | null = null;
+  let drawn: GlyphTable | null = null;
   let seq: Sequence | null = null;
   let sceneAt = performance.now();
   let cam: Cam = FULL;
@@ -285,17 +293,23 @@ async function boot(): Promise<void> {
     g.cam = cam;
   };
 
-  function install(s: Scene): void {
+  function install(s: Packed): GlyphTable {
+    const table = new GlyphTable(s);
     scene = s;
-    drawn = renderer.setScene(s);
+    drawn = table;
+    renderer.setScene(s);
     seq = buildSequence(s.landmarks, shortSide());
-    sceneAt = performance.now();
-    desc.innerHTML = describeHtml(s);
     root.dataset.seed = s.seed;
-    const count = document.querySelector('[data-count]');
-    if (count) count.textContent = (s.glyphs.length + 1).toLocaleString('en-US');
+    const count = grouped(table.length);
+    for (const el of document.querySelectorAll('[data-count]')) el.textContent = count;
     const medium = document.querySelector('[data-medium]');
     if (medium) medium.textContent = WASH_ON ? WASHES[WASH].medium : WASHES.a.medium;
+    // The bloom and the take count from here, and their first frame is drawn at once.
+    sceneAt = performance.now();
+    recordStart = sceneAt;
+    lastNow = sceneAt;
+    draw(sceneAt);
+    return table;
   }
 
   /** Ease to a camera over ~260 ms; zooms keep `anchor` (a world point) fixed on screen. */
@@ -443,8 +457,9 @@ async function boot(): Promise<void> {
   canvas.addEventListener('webglcontextrestored', () => {
     contextLost = false;
     renderer = makeRenderer();
-    if (scene) drawn = renderer.setScene(scene);
-    redraw();
+    if (scene) renderer.setScene(scene);
+    draw(performance.now());
+    wake();
   });
 
   // ------------------------------------------------------------------ picking and the card
@@ -453,7 +468,7 @@ async function boot(): Promise<void> {
     frozen !== null ? frozen : RECORD ? Math.min(DURATION, (performance.now() - recordStart) / 1000) : motionT;
 
   function pickAtCss(x: number, y: number, slopPx: number): number {
-    if (!scene) return -1;
+    if (!scene || !drawn) return -1;
     const p = toWorld(cam, x, y);
     const bloom = frozen !== null ? 1e6 : bloomNow();
     const seal = sealAt(bloom, frozen !== null ? 0 : SEAL_AFTER_BLOOM).alpha;
@@ -464,7 +479,8 @@ async function boot(): Promise<void> {
   let slipSides: readonly Side[] | undefined;
 
   function showCard(i: number, speak: boolean): void {
-    if (i < 0) {
+    const g = i < 0 ? undefined : drawn?.get(i);
+    if (!g) {
       card.hide();
       if (hover !== -1) {
         hover = -1;
@@ -472,7 +488,6 @@ async function boot(): Promise<void> {
       }
       return;
     }
-    const g = drawn[i];
     const t = timeNow();
     const info = { char: charAt(g, t), part: g.part };
     // The card hangs beside the glyph's box as drawn (moved and turned), not beside the pointer.
@@ -534,14 +549,28 @@ async function boot(): Promise<void> {
       /** The glyph the slip names, or -1. */
       hover,
     }),
-    scene: () => scene,
-    drawn: () => drawn,
-    pickAt(x, y, slopPx = 4) {
+    scene() {
+      if (!scene || !drawn) return null;
+      const all = drawn;
+      // The glyphs are built into objects only if a caller reads them (tests and tools do).
+      return {
+        seed: scene.seed,
+        landmarks: scene.landmarks,
+        wash: scene.wash,
+        occ: scene.occ,
+        get glyphs() {
+          return all.all().slice(0, -1);
+        },
+      };
+    },
+    drawn: () => drawn?.all() ?? [],
+    pickAt(x, y, slopPx = MOUSE_SLOP) {
       const i = pickAtCss(x, y, slopPx);
-      return i < 0 ? null : { index: i, char: charAt(drawn[i], timeNow()), part: drawn[i].part };
+      const g = drawn?.get(i);
+      return g ? { index: i, char: charAt(g, timeNow()), part: g.part } : null;
     },
     poseOf(i) {
-      const g = drawn[i];
+      const g = drawn?.get(i);
       return g && scene ? { ...pose(g, timeNow(), scene.landmarks, scene.occ), char: charAt(g, timeNow()) } : null;
     },
     toScreen: (wx, wy) => toScreen(cam, wx, wy),
@@ -657,7 +686,7 @@ async function boot(): Promise<void> {
       const fr = canvas.getBoundingClientRect();
       const cx = fr.left + x;
       const cy = fr.top + y;
-      const i = pickAtCss(x, y, 3);
+      const i = pickAtCss(x, y, MOUSE_SLOP);
       if (i >= 0 && i === hover && card.info) return anchor(cx, cy);
       if (hover >= 0 && card.info && performance.now() - shownAt >= LINGER_MS && headingForSlip(cx, cy)) {
         // Resting short of the slip lets it go after a moment.
@@ -754,7 +783,7 @@ async function boot(): Promise<void> {
       tap(x, y, kind) {
         clearTimeout(holdTimer);
         dismissed = -1;
-        const i = pickAtCss(x, y, kind === 'touch' ? 14 : 4);
+        const i = pickAtCss(x, y, kind === 'touch' ? TOUCH_SLOP : MOUSE_SLOP);
         if (kind === 'mouse') slipSides = trailing();
         showCard(i, true);
         slipSides = undefined;
@@ -848,12 +877,12 @@ async function boot(): Promise<void> {
             url.searchParams.set('seed', seed);
             history.pushState(null, '', url);
           }
-          install(s);
-          hook.seed = seed;
-          hook.glyphs = drawn.length;
+          // Back to full view first: the new painting's first frame is drawn as it installs.
           frozen = null;
           anim = null;
           setCam(FULL);
+          hook.glyphs = install(s).length;
+          hook.seed = seed;
           status.textContent = fresh ? 'A new painting is ready.' : 'The painting is ready.';
         }
       } catch {
@@ -945,13 +974,9 @@ async function boot(): Promise<void> {
 
   // ------------------------------------------------------------------ go
   draw(performance.now());
-  install(await compose(seed));
-  hook.glyphs = drawn.length;
+  hook.glyphs = install(await first).length;
   hook.seed = seed;
-  recordStart = performance.now();
-  lastNow = recordStart;
-  if (frozen !== null) draw(performance.now());
-  else wake();
+  if (frozen === null) wake();
   hook.ready = true;
   root.dataset.ready = 'true';
 }

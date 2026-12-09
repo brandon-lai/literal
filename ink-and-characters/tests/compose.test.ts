@@ -4,6 +4,8 @@ import atlas from '../src/data/glyphs.json';
 import { charAt, pose } from '../src/landscape/anim';
 import { composeScene } from '../src/landscape/compose';
 import { Anim, H, Paint, W, type ElementId, type Scene } from '../src/landscape/types';
+import { pick } from '../src/pick';
+import { GlyphTable, packScene } from '../src/render/packed';
 import { buildSequence, DURATION } from '../src/sequence';
 
 const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
@@ -163,6 +165,50 @@ describe.each(SEEDS)('seed %s', (seed) => {
       checked++;
     }
     expect(checked).toBeGreaterThan(1000);
+  });
+
+  test('the packed scene the worker sends holds every glyph, the seal last', () => {
+    const s = scene(seed);
+    const table = new GlyphTable(packScene(s));
+    expect(table.length).toBe(s.glyphs.length + 1);
+    const f = Math.fround;
+    s.glyphs.forEach((g, i) => {
+      const h = table.get(i)!;
+      expect([h.char, h.element, h.part, h.anim, h.paint, !!h.bold]).toEqual([g.char, g.element, g.part, g.anim, g.paint, !!g.bold]);
+      expect([h.x, h.y, h.size, h.rot, ...h.p, h.tone, h.blur, h.bleed, h.birth, h.depth]).toEqual(
+        [g.x, g.y, g.size, g.rot, ...g.p, g.tone, g.blur, g.bleed, g.birth, g.depth].map(f),
+      );
+    });
+    expect(table.get(s.glyphs.length)).toMatchObject({ char: '賴', element: 'seal', paint: Paint.Cinnabar });
+  });
+
+  test('hover and tap name nothing off the paper, where the shader clips the ink', () => {
+    const s = scene(seed);
+    const table = new GlyphTable(packScene(s));
+    const slop = 14 / 390; // a finger's slop on a phone at full view, in world units
+    const t = 6;
+    const offPaper: number[][] = [];
+    for (let i = 0; i <= 40; i++) {
+      const u = i / 40;
+      offPaper.push([-0.002, u * H], [W + 0.002, u * H], [u * W, -0.002], [u * W, H + 0.002]);
+    }
+    const named = offPaper.filter(([x, y]) => pick(table, s.landmarks, t, 1e6, 1, x, y, slop, s.occ) >= 0);
+    expect(named).toEqual([]);
+    // Just inside the edge, a glyph that runs off the paper is still found where it shows.
+    let edgeHits = 0;
+    for (const [x, y] of offPaper) {
+      const ix = Math.min(Math.max(x, 0.001), W - 0.001);
+      const iy = Math.min(Math.max(y, 0.001), H - 0.001);
+      const i = pick(table, s.landmarks, t, 1e6, 1, ix, iy, slop, s.occ);
+      if (i >= 0) {
+        const g = table.get(i)!;
+        const p = pose(g, t, s.landmarks, s.occ);
+        const half = g.size / 2 + slop;
+        expect(Math.abs(p.x - ix) <= half * 1.5 && Math.abs(p.y - iy) <= half * 1.5).toBe(true);
+        edgeHits++;
+      }
+    }
+    expect(edgeHits).toBeGreaterThan(0);
   });
 });
 

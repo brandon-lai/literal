@@ -77,6 +77,8 @@ Every one of those lines is a run of characters from its element's row in the di
 
 [`src/render/`](src/render/) draws the characters, 108,000 to 138,000 of them depending on the seed, as one instanced draw in WebGL2, over the paper and the washes. Motion runs in the vertex shader, as a pure function of each character and the time. [`anim.ts`](src/landscape/anim.ts) mirrors it line for line, for hover and for the tests.
 
+A worker composes the scene and hands it over as packed typed arrays, which move between threads without being copied ([`packed.ts`](src/render/packed.ts)). Copying 100,000-odd objects across instead held the page for about 100 ms, a stall in the bloom. Hover reads characters straight from the arrays. Before the first painting arrives, the renderer draws every pass once into a single pixel ([`renderer.ts`](src/render/renderer.ts), `warm`), so no shader pipeline is built mid-take.
+
 ### Sharp up close, steady from far away
 
 A character is one to a few pixels across at full view and hundreds of pixels across at 256×, the maximum zoom. Those are two different problems, so each character carries two textures, built by [`tools/build_glyphs.py`](tools/build_glyphs.py):
@@ -153,6 +155,7 @@ The unit tests ([`tests/`](tests/)) compose 24 seeds and check that:
 | --- | --- |
 | `hashes` | Record-mode pixel hashes at 13 times are identical across two separate browser launches (the second renders the times in reverse), and a cold `?t=9` load matches. |
 | `fps` | Frame intervals over the whole 20-second take with a 1080×1920 buffer on a 2× screen: median, p95, worst and dropped frames. |
+| `stall` | Three fresh browser launches, each timing every frame of `?record=1&frame=reel` at 1080×1920 from 800 ms after the page is opened, through the scene's arrival and the bloom, to the end of the take. No frame may take over 20 ms. It lists any other headless browser using the GPU at the same time. |
 | `reel` | `?frame=reel&record=1` at pixel ratios 1, 2 and 3: the buffer is 1080×1920 every time, and a screen capture at 2× is 1080×1920. |
 | `frames` | 1080×1920 captures at the PRD's beats. |
 | `zoom` | A capture at 256× in every part of the picture, and of the 山 where the zoom lands, 嶺, 瀑, 霧, 松 and the seal, each at the darkest, least crowded spot of its kind. |
@@ -160,6 +163,7 @@ The unit tests ([`tests/`](tests/)) compose 24 seeds and check that:
 | `grid` | The same spot at 1×, 4× and 16×. |
 | `seeds` | The full view on a 390-pixel phone, then three paintings made by tapping New painting. `SEEDS=a,b,c,d` paints those seeds instead. |
 | `input` | Drag, wheel, double-click, hover, the slip, Escape, the keyboard, the toolbar, About, pause, New painting with Back and Forward (and Back pressed while one is still being painted), and on a touch phone tap, pinch, double-tap and one-finger pan. |
+| `slips` | Every character that can be seen at full view, on two seeds (`SLIP_SEEDS=a,b` for others). A real mouse moves onto one of its marks: the slip must open with that character's meaning, pinyin and jyutping, and stay while the pointer rests. Then the same on a 390-pixel touch phone with a real tap, from bare paper each time. A character hidden behind other marks everywhere would be listed rather than tried; none is. A falling, drifting or shimmering mark can move or change between being found and being touched, so it gets up to five tries, and a neighbour of the same character may answer. |
 | `layout` | At 320 pixels wide, at 400% zoom (320×256), on a landscape phone (844×390), on a tablet and a desktop, and with 20, 24 and 32 px default text: About never scrolls sideways or cuts a line off, the dictionary scrolls in its own box and by keyboard, the label is whole and clear of the painting, and the painting gives up room only as far as the label needs at the page's full width. |
 | `network` | Every request stays on the page's own origin. |
 | `docs` | Not a check, and not part of `all`: the captures behind the images in this README (the page, the slip and the twelve close-ups). |

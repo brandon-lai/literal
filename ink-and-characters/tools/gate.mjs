@@ -14,6 +14,9 @@
 //            cold load of ?t=9
 //   fps      rAF intervals over the whole 20 s take with a 1080x1920 buffer on a
 //            2x screen: median, p95, worst, dropped frames
+//   stall    the record take at 1080x1920 in three fresh launches, timed from 800 ms
+//            after navigation (through the scene's arrival) to the end: no rAF
+//            interval over 20 ms. Lists other headless GPU browsers running alongside
 //   reel     ?frame=reel&record=1 at pixel ratios 1, 2 and 3: the drawing buffer
 //            is 1080x1920 and the CSS box is 1080/dpr by 1920/dpr every time
 //   frames   1080x1920 captures at the PRD's beats
@@ -26,6 +29,10 @@
 //   input    drag, wheel, double-click, hover, the keyboard, the control rail,
 //            About, motion, New painting (and Back while one is composing), and on
 //            a touch phone tap, pinch and one-finger pan, all sent as real input events
+//   slips    every character visible at full view, on two seeds (SLIP_SEEDS=a,b): a
+//            real mouse onto one of its marks shows the slip with its meaning and both
+//            readings, still there after 700 ms at rest; then a tap on a 390 px phone.
+//            Characters hidden behind other marks at every point are listed, not tested
 //   layout   at 320 px, at 400% zoom (320x256), on a landscape phone and with 20, 24
 //            and 32 px default text: the About sheet never scrolls sideways, the
 //            dictionary scrolls in its own box and by keyboard, the label is whole and
@@ -1501,9 +1508,244 @@ async function network() {
   check('network: every request stays on the page’s own origin', off.length === 0, `${seen.length} requests to ${origin}${off.length ? `; off-origin: ${off.join(', ')}` : ''}; ${kinds.join(' ')}`);
 }
 
+// ------------------------------------------------------------------ slips
+
+/*
+ * Finds, for each character in the painting, one instance a pointer would name at full
+ * view: a point on it (its centre, or a little off it) where `pickAt` returns that very
+ * glyph and nothing covers the canvas. River glyphs count under each of 水 波 流 while
+ * they show it. A character with no such point anywhere is hidden behind other marks.
+ */
+const SLIP_FINDER = `(() => {
+  const SHIMMER = ['水', '波', '流'];
+  const OFFSETS = [[0, 0], [0.3, 0.3], [-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3]];
+  const spread = (i) => Math.imul(i, 2654435761) >>> 0;
+  const onCanvas = (x, y) => {
+    const el = document.elementFromPoint(x, y);
+    return !!el && !el.closest('#card') && (el.id === 'ink' || el.id === 'viewport');
+  };
+  window.__slips = {
+    chars() {
+      const by = new Map();
+      for (const g of __ink.drawn()) for (const c of g.anim === 3 ? SHIMMER : [g.char]) by.set(c, (by.get(c) ?? 0) + 1);
+      return [...by].map(([char, instances]) => ({ char, instances }));
+    },
+    find(char, slop) {
+      const gs = __ink.drawn();
+      const v = document.querySelector('#ink').getBoundingClientRect();
+      const [w, h] = __ink.info().css;
+      const scale = __ink.info().fit / __ink.cam().w;
+      const order = [];
+      for (let i = 0; i < gs.length; i++) if (gs[i].char === char || (gs[i].anim === 3 && SHIMMER.includes(char))) order.push(i);
+      order.sort((a, b) => spread(a) - spread(b));
+      let tried = 0;
+      for (const i of order) {
+        if (tried >= 1500) break;
+        const p = __ink.poseOf(i);
+        if (!p || p.char !== char || p.alpha <= 0) continue;
+        tried++;
+        const s = __ink.toScreen(p.x, p.y);
+        const r = (gs[i].size * scale) / 2;
+        for (const [ox, oy] of OFFSETS) {
+          const x = s.x + ox * r;
+          const y = s.y + oy * r;
+          if (x < 1 || y < 1 || x > w - 1 || y > h - 1 || !onCanvas(v.left + x, v.top + y)) continue;
+          const k = __ink.pickAt(x, y, slop);
+          if (k && k.index === i && k.char === char) {
+            return { char, index: i, part: gs[i].part, anim: gs[i].anim, x: v.left + x, y: v.top + y, px: +(2 * r).toFixed(1), tried };
+          }
+        }
+      }
+      return { char, index: -1, tried, instances: order.length };
+    },
+    /**
+     * A point that names nothing: the mount beside the paper, or bare paper. It looks for
+     * room well beyond the slop first, so drifting mist doesn't reach it before the tap.
+     */
+    blank(slop) {
+      const v = document.querySelector('#ink').getBoundingClientRect();
+      const [w, h] = __ink.info().css;
+      for (const room of [slop * 4, slop * 2, slop]) {
+        for (let y = h * 0.5, k = 0; k < 40; k++, y = h * (0.1 + 0.8 * ((k * 0.618034) % 1))) {
+          for (let x = 3; x < w - 3; x += 3) {
+            if (onCanvas(v.left + x, v.top + y) && !__ink.pickAt(x, y, room)) return { x: v.left + x, y: v.top + y, room };
+          }
+        }
+      }
+      return null;
+    },
+  };
+  return true;
+})()`;
+
+const MOVES = new Set([1, 2, 4, 5]); // drift, stream, bob, fly: the mark moves under the pointer
+const LEAVES = new Set([1, 2, 5]); // drift, stream, fly: it leaves a resting pointer altogether
+
+async function slipsOn(b, seed, mode) {
+  const touch = mode === 'tap';
+  const slop = touch ? 14 : 4;
+  await b.goto(url(`?seed=${seed}`));
+  // The bloom and the seal are done by about 6.5 s; wait them out, as a visitor would.
+  await sleep(8000);
+  await b.eval(SLIP_FINDER);
+  const w0 = await b.eval('__ink.cam().w');
+  const chars = await b.eval('__slips.chars()');
+  let blank = await b.eval(`__slips.blank(${slop})`);
+  const rows = [];
+  for (const { char, instances } of chars) {
+    let row = null;
+    const misses = [];
+    // A moving mark can slip out from under the point between finding it and the event.
+    for (let attempt = 0; attempt < (row?.changing ? 5 : 3) && !row?.pass; attempt++) {
+      if (row) misses.push({ at: row.at, closedBefore: row.closedBefore, slip: row.shown ? row.slip : null, named: row.named, after700: row.after700 });
+      // Start each character from nothing: the pointer off the marks, the slip closed. The
+      // open slip can cover the last blank point, so find bare paper outside it each time.
+      blank = (await b.eval(`__slips.blank(${slop})`)) ?? blank;
+      if (blank) {
+        if (touch) {
+          await b.touch('touchStart', [[blank.x, blank.y]]);
+          await sleep(60);
+          await b.touch('touchEnd', []);
+          await sleep(400);
+        } else {
+          await b.mouse('mouseMoved', blank.x, blank.y);
+          // Leaving towards the slip holds it for 300 ms; then it closes.
+          await sleep(450);
+        }
+      }
+      const closed = !(await cardState(b)).shown;
+      const still = (await b.eval('__ink.cam().w')) === w0;
+      const hit = await b.eval(`__slips.find(${JSON.stringify(char)}, ${slop})`);
+      if (hit.index < 0) {
+        row = { char, hidden: true, instances, tried: hit.tried };
+        break;
+      }
+      const moving = MOVES.has(hit.anim);
+      // Water shimmers through 水 波 流 in place: the point keeps its mark but not its character.
+      const changing = moving || hit.anim === 3;
+      if (touch) {
+        // The pick happens as the finger lifts. A falling or drifting mark travels further
+        // than its own width in a slow tap, so moving marks get a quick one.
+        await b.touch('touchStart', [[hit.x, hit.y]]);
+        if (!changing) await sleep(80);
+        await b.touch('touchEnd', []);
+        await sleep(250);
+      } else {
+        await b.mouse('mouseMoved', hit.x + 1, hit.y);
+        await b.mouse('mouseMoved', hit.x, hit.y);
+        await sleep(60);
+      }
+      const card = await cardState(b);
+      const named = await b.eval('__ink.info().hover');
+      // A moving mark may have handed the point to its neighbour of the same character.
+      const namedChar = named >= 0 ? await b.eval(`__ink.poseOf(${named})?.char ?? null`) : null;
+      const want = READINGS[char];
+      let pass = closed && still && card.shown && card.glyph === char && (named === hit.index || (moving && namedChar === char)) && !!want && card.meaning === want.meaning && card.pinyin === want.pinyin && card.jyutping === want.jyutping;
+      let rest = null;
+      if (pass && !touch && !LEAVES.has(hit.anim)) {
+        // The pointer rests on it: the slip stays.
+        await sleep(700);
+        rest = await cardState(b);
+        pass = rest.shown && rest.glyph === char;
+      }
+      if (touch) await sleep(400);
+      row = { char, part: hit.part, anim: hit.anim, changing, px: hit.px, at: [Math.round(hit.x), Math.round(hit.y)], closedBefore: closed, fullView: still, shown: card.shown, slip: card.glyph, named: named === hit.index ? true : namedChar, readings: `${card.meaning} · ${card.pinyin} · ${card.jyutping}`, after700: rest ? (rest.shown ? rest.glyph : 'gone') : undefined, attempt: attempt + 1, misses: misses.length ? misses : undefined, pass };
+    }
+    rows.push(row);
+  }
+  return { seed, mode, slop, blank, rows };
+}
+
+async function slips() {
+  await loadReadings();
+  const seeds = (process.env.SLIP_SEEDS ?? 'heron,cold-river').split(',');
+  const report = [];
+  for (const [mode, opts] of [
+    ['hover', { width: 1440, height: 900, dpr: 2 }],
+    ['tap', { width: 390, height: 844, dpr: 3, mobile: true, touch: true }],
+  ]) {
+    const b = await launch(opts);
+    try {
+      await gpuCheck(b, `slips ${mode}`);
+      for (const seed of seeds) {
+        const r = await slipsOn(b, seed, mode);
+        report.push(r);
+        const seen = r.rows.filter((x) => !x.hidden);
+        const bad = seen.filter((x) => !x.pass);
+        const hidden = r.rows.filter((x) => x.hidden);
+        check(
+          `slips: on ${seed}, every character visible at full view shows its slip on ${mode === 'tap' ? 'a tap (390 px phone)' : 'hover (a real mouse)'}`,
+          r.blank && seen.length > 0 && bad.length === 0,
+          `${seen.length - bad.length}/${seen.length} characters: ${seen.map((x) => x.char).join('')}` +
+            (bad.length ? `; failed ${bad.map((x) => `${x.char} (slip ${x.shown ? x.slip : 'none'}${x.after700 ? `, after 700 ms ${x.after700}` : ''})`).join(', ')}` : '') +
+            (hidden.length ? `; hidden behind other marks: ${hidden.map((x) => `${x.char} ×${x.instances}`).join(', ')}` : '; none hidden'),
+        );
+      }
+    } finally {
+      await b.close();
+    }
+  }
+  writeFileSync(join(OUT, 'slips.json'), JSON.stringify(report, null, 2));
+}
+
+// ------------------------------------------------------------------ stall
+
+/** Headless Chromes on the GPU that this run didn't start: they share the GPU with the take. */
+function otherGpuBrowsers() {
+  return execFileSync('ps', ['-A', '-ww', '-o', 'pid=,args='], { encoding: 'utf8' })
+    .split('\n')
+    .filter((l) => /Google Chrome --headless/.test(l) && /--enable-gpu|--use-angle=metal/.test(l) && !l.includes('ink-gate-'))
+    .map((l) => Number.parseInt(l, 10));
+}
+
+async function stall() {
+  // The coordinator's method: a fresh browser, the record take at 1080x1920, and every
+  // rAF interval from 800 ms after navigation to the end, through the scene's arrival.
+  const runs = [];
+  for (let n = 1; n <= 3; n++) {
+    const others = new Set(otherGpuBrowsers());
+    const b = await launch({ width: 1080, height: 1920 });
+    try {
+      await b.send('Page.navigate', { url: url('?record=1&frame=reel') });
+      await sleep(800);
+      const watch = setInterval(() => otherGpuBrowsers().forEach((p) => others.add(p)), 1000);
+      const r = await b.eval(`new Promise((done) => {
+        const over = [];
+        let prev = 0, frames = 0, worst = 0;
+        const T = performance.now();
+        const f = (t) => {
+          if (prev) {
+            frames++;
+            worst = Math.max(worst, t - prev);
+            if (t - prev > 20) over.push([+((t - T) / 1000).toFixed(2), +(t - prev).toFixed(1)]);
+          }
+          prev = t;
+          if (t - T < 21000) requestAnimationFrame(f);
+          else done({ frames, worst: +worst.toFixed(1), over });
+        };
+        requestAnimationFrame(f);
+      })`);
+      clearInterval(watch);
+      const renderer = await b.eval(RENDERER);
+      runs.push({ launch: n, pid: b.pid, renderer, ...r, otherGpuBrowsers: [...others] });
+      console.log(`  launch ${n}: ${r.frames} frames, worst ${r.worst} ms, over 20 ms: ${r.over.length ? JSON.stringify(r.over) : 'none'}${others.size ? `; other GPU browsers running: ${[...others].join(', ')}` : ''}`);
+    } finally {
+      await b.close();
+    }
+  }
+  writeFileSync(join(OUT, 'stall.json'), JSON.stringify(runs, null, 2));
+  check('stall: real GPU, not SwiftShader', runs.every((r) => !/swiftshader|llvmpipe|software/i.test(r.renderer)), runs[0].renderer);
+  check('stall: the whole take was timed in every launch', runs.every((r) => r.frames > 1150), runs.map((r) => r.frames).join(', ') + ' frames');
+  check(
+    'stall: no frame over 20 ms from 0.8 s after navigation to the end, in three fresh launches',
+    runs.every((r) => r.over.length === 0),
+    runs.map((r) => `launch ${r.launch}: worst ${r.worst} ms${r.over.length ? ` (${r.over.map(([t, d]) => `${d} ms at ${t} s`).join(', ')})` : ''}`).join('; '),
+  );
+}
+
 // ------------------------------------------------------------------ run
 
-const CHECKS = { hashes, fps, reel, frames, zoom, tone, grid, seeds, input, layout, network, stills, docs };
+const CHECKS = { hashes, fps, stall, reel, frames, zoom, tone, grid, seeds, input, slips, layout, network, stills, docs };
 mkdirSync(OUT, { recursive: true });
 const run = CHECK === 'all' ? Object.keys(CHECKS).filter((k) => k !== 'docs') : CHECK.split(',');
 for (const name of run) {

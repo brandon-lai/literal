@@ -227,8 +227,12 @@ void main() {
   // Bleed: the glyph's own blurred shape, wider while the ink is wet, broken up by the
   // paper's fibres. The fibre texture fades to its mean once it is too fine to resolve.
   float fibreScale = 0.0016;
-  float fibre = 1.0 + 0.9 * vnoise(vWorld / fibreScale, 7u) + 0.5 * vnoise(vWorld / (fibreScale * 0.37), 11u);
-  fibre = mix(1.0, fibre, smoothstep(2.0, 6.0, fibreScale * uScale));
+  float fibreMix = smoothstep(2.0, 6.0, fibreScale * uScale);
+  float fibre = 1.0;
+  if (fibreMix > 0.0) {
+    fibre = 1.0 + 0.9 * vnoise(vWorld / fibreScale, 7u) + 0.5 * vnoise(vWorld / (fibreScale * 0.37), 11u);
+    fibre = mix(1.0, fibre, fibreMix);
+  }
   float spread = mix(halo.g, halo.b, wet);
   float bleed = clamp(spread * (vShade.w * ${BLEED_GAIN.toFixed(2)} + wet * 0.28) * fibre, 0.0, 1.0);
   float ink = 1.0 - (1.0 - cov) * (1.0 - bleed);
@@ -285,6 +289,7 @@ ${COMMON}
 
 float octave(vec2 w, float wavelength, float amp, uint salt) {
   float px = wavelength * uScale;
+  if (px <= 2.0) return 0.0;
   return amp * smoothstep(2.0, 8.0, px) * vnoise(w / wavelength, salt);
 }
 
@@ -295,6 +300,13 @@ float fibres(vec2 w, float cell, float halfWidth, float amp, uint salt) {
   if (vis <= 0.0) return 0.0;
   float contrast = amp * vis * min(1.0, hwPx / 0.55);
   float hw = max(hwPx, 0.55);
+  // A fibre adds exactly nothing more than hw + 0.5 px from its curve, and its curve stays
+  // within len of its centre along it and |bend| len across it. So a fibre whose centre is
+  // farther than that, plus the margin (in cells, rounded up), is skipped: first against
+  // the longest, most bent fibre, then against its own shape. Up close this is most of
+  // the paper's cost, and the picture is the same.
+  float m = (hw + 0.5) / cellPx * 1.001 + 0.001;
+  float reach = (0.95 + m) * (0.95 + m) + (0.2375 + m) * (0.2375 + m);
   vec2 g = w / cell;
   ivec2 c = ivec2(floor(g));
   float sum = 0.0;
@@ -304,12 +316,17 @@ float fibres(vec2 w, float cell, float halfWidth, float amp, uint salt) {
       for (int f = 0; f < 2; f++) {
         uint s = salt + uint(f) * 101u;
         vec2 o = vec2(float(k.x) + hash2(k, s), float(k.y) + hash2(k, s + 1u));
-        float ang = hash2(k, s + 2u) * 3.14159265;
-        float len = 0.45 + 0.5 * hash2(k, s + 3u);
-        float sign = hash2(k, s + 4u) < 0.5 ? -1.0 : 1.0;
-        float bend = (hash2(k, s + 5u) - 0.5) * 0.5;
-        vec2 dir = vec2(cos(ang), sin(ang));
         vec2 d = g - o;
+        float d2 = dot(d, d);
+        if (d2 >= reach) continue;
+        float len = 0.45 + 0.5 * hash2(k, s + 3u);
+        float bend = (hash2(k, s + 5u) - 0.5) * 0.5;
+        float along = len + m;
+        float across = abs(bend) * len + m;
+        if (d2 >= along * along + across * across) continue;
+        float ang = hash2(k, s + 2u) * 3.14159265;
+        float sign = hash2(k, s + 4u) < 0.5 ? -1.0 : 1.0;
+        vec2 dir = vec2(cos(ang), sin(ang));
         float u = dot(d, dir);
         float t = clamp(u, -len, len);
         float q = dir.x * d.y - dir.y * d.x - bend * (t * t - len * len) / len;
