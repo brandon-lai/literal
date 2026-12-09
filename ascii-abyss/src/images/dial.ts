@@ -17,6 +17,38 @@ function at(angle: number, r: number, cx = CX, cy = CY): [number, number] {
   return [cx + Math.sin(angle) * r, cy - Math.cos(angle) * r];
 }
 
+/** The sunburst's bow tie of light, strongest at the centre and fading towards the rim. */
+function sunburst(ctx: CanvasRenderingContext2D): void {
+  const layer = document.createElement('canvas');
+  layer.width = ctx.canvas.width;
+  layer.height = ctx.canvas.height;
+  const l = layer.getContext('2d');
+  if (!l) return;
+  l.setTransform(ctx.getTransform());
+  const burst = l.createConicGradient(-Math.PI / 2, CX, CY);
+  const glow = 'rgba(170,206,255,0.6)';
+  const none = 'rgba(160,198,255,0)';
+  // Across the dial from 9 to 3, where the hands at 10:09 leave the face open.
+  burst.addColorStop(0, none);
+  burst.addColorStop(0.11, none);
+  burst.addColorStop(0.25, glow);
+  burst.addColorStop(0.39, none);
+  burst.addColorStop(0.61, none);
+  burst.addColorStop(0.75, glow);
+  burst.addColorStop(0.89, none);
+  burst.addColorStop(1, none);
+  disc(l, 386, burst);
+  l.globalCompositeOperation = 'destination-in';
+  const fade = l.createRadialGradient(CX, CY, 40, CX, CY, 386);
+  fade.addColorStop(0, '#000');
+  fade.addColorStop(1, 'rgba(0,0,0,0.3)');
+  disc(l, 386, fade);
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.drawImage(layer, 0, 0);
+  ctx.restore();
+}
+
 function steel(ctx: CanvasRenderingContext2D, rotate = 0): CanvasGradient {
   const g = ctx.createConicGradient(rotate - Math.PI / 2, CX, CY);
   const stops: [number, string][] = [
@@ -76,6 +108,59 @@ function hand(ctx: CanvasRenderingContext2D, angle: number, length: number, widt
   ctx.fill();
 }
 
+/**
+ * A lug: it leaves the case beside the strap and ends in a rounded tip, so its outline is a
+ * curve the cells can follow rather than a block. side is −1 left, 1 right; dir −1 up, 1 down.
+ */
+function lug(ctx: CanvasRenderingContext2D, side: number, dir: number): void {
+  const p = (dx: number, dy: number): [number, number] => [CX + side * dx, CY + dir * dy];
+  ctx.beginPath();
+  ctx.moveTo(...p(212, 380));
+  ctx.lineTo(...p(216, 496));
+  ctx.bezierCurveTo(...p(216, 552), ...p(302, 556), ...p(306, 500));
+  ctx.quadraticCurveTo(...p(312, 418), ...p(338, 328));
+  ctx.closePath();
+  ctx.lineWidth = 16;
+  ctx.strokeStyle = '#000';
+  ctx.stroke();
+  const g = ctx.createLinearGradient(CX + side * 212, 0, CX + side * 310, 0);
+  g.addColorStop(0, side < 0 ? '#eef1f5' : '#6d727a');
+  g.addColorStop(0.5, side < 0 ? '#b9bfc8' : '#a3a9b2');
+  g.addColorStop(1, side < 0 ? '#6d727a' : '#eef1f5');
+  ctx.fillStyle = g;
+  ctx.fill();
+}
+
+/** The crown at 3, on a short tube: a rounded, lit cylinder with a few soft flutes. */
+function crown(ctx: CanvasRenderingContext2D): void {
+  ctx.fillStyle = '#000';
+  ctx.beginPath();
+  ctx.roundRect(CX + 456, CY - 32, 44, 64, 10);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.roundRect(CX + 476, CY - 66, 62, 132, 26);
+  ctx.fill();
+  const tube = ctx.createLinearGradient(0, CY - 24, 0, CY + 24);
+  tube.addColorStop(0, '#5f646b');
+  tube.addColorStop(0.45, '#d7dce3');
+  tube.addColorStop(1, '#5f646b');
+  ctx.fillStyle = tube;
+  ctx.beginPath();
+  ctx.roundRect(CX + 462, CY - 24, 30, 48, 6);
+  ctx.fill();
+  const body = ctx.createLinearGradient(0, CY - 58, 0, CY + 58);
+  body.addColorStop(0, '#5a5f66');
+  body.addColorStop(0.4, '#f2f5f8');
+  body.addColorStop(0.62, '#c9ced6');
+  body.addColorStop(1, '#4f545a');
+  ctx.fillStyle = body;
+  ctx.beginPath();
+  ctx.roundRect(CX + 484, CY - 58, 46, 116, 20);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(20,24,30,0.55)';
+  for (const y of [-34, -11, 12, 35]) ctx.fillRect(CX + 492, CY + y - 3, 34, 6);
+}
+
 function baton(ctx: CanvasRenderingContext2D, angle: number, r0: number, r1: number, width: number, offset = 0): void {
   ctx.save();
   ctx.translate(CX, CY);
@@ -97,8 +182,9 @@ export function drawDial(): Grid {
     const y0 = CY + dir * 380;
     const y1 = CY + dir * 800;
     const strap = ctx.createLinearGradient(0, y0, 0, y1);
-    strap.addColorStop(0, '#5a3d2b');
-    strap.addColorStop(0.55, '#3a271b');
+    strap.addColorStop(0, '#7d5236');
+    strap.addColorStop(0.5, '#583825');
+    strap.addColorStop(0.85, '#2a1b11');
     strap.addColorStop(1, '#000');
     ctx.fillStyle = strap;
     ctx.fillRect(CX - 205, Math.min(y0, y1), 410, Math.abs(y1 - y0));
@@ -114,43 +200,17 @@ export function drawDial(): Grid {
     ctx.fillStyle = '#000';
     ctx.fillRect(CX - 222, ky - 34, 444, 68);
     const keeper = ctx.createLinearGradient(0, ky - 26, 0, ky + 26);
-    keeper.addColorStop(0, '#4a3223');
-    keeper.addColorStop(0.5, '#7a5639');
-    keeper.addColorStop(1, '#3a271b');
+    keeper.addColorStop(0, '#5c3d29');
+    keeper.addColorStop(0.5, '#966a47');
+    keeper.addColorStop(1, '#4a3020');
     ctx.fillStyle = keeper;
     ctx.fillRect(CX - 214, ky - 26, 428, 52);
-    for (const side of [-1, 1]) {
-      ctx.beginPath();
-      ctx.moveTo(CX + side * 214, CY + dir * 372);
-      ctx.lineTo(CX + side * 292, CY + dir * 318);
-      ctx.lineTo(CX + side * 282, CY + dir * 520);
-      ctx.lineTo(CX + side * 226, CY + dir * 528);
-      ctx.closePath();
-      ctx.lineWidth = 16;
-      ctx.strokeStyle = '#000';
-      ctx.stroke();
-      const lug = ctx.createLinearGradient(CX + side * 214, 0, CX + side * 292, 0);
-      lug.addColorStop(0, side < 0 ? '#eef1f5' : '#6d727a');
-      lug.addColorStop(1, side < 0 ? '#6d727a' : '#eef1f5');
-      ctx.fillStyle = lug;
-      ctx.fill();
-    }
+    for (const side of [-1, 1]) lug(ctx, side, dir);
   }
-
-  // Crown at 3.
-  ctx.fillStyle = '#000';
-  ctx.fillRect(CX + 452, CY - 50, 74, 100);
-  const crown = ctx.createLinearGradient(0, CY - 42, 0, CY + 42);
-  crown.addColorStop(0, '#6d727a');
-  crown.addColorStop(0.45, '#eef1f5');
-  crown.addColorStop(1, '#5f646b');
-  ctx.fillStyle = crown;
-  ctx.fillRect(CX + 460, CY - 42, 60, 84);
-  ctx.fillStyle = '#000';
-  for (let y = -30; y <= 30; y += 15) ctx.fillRect(CX + 478, CY + y - 3, 42, 5);
 
   // Case: polished steel, a black groove, then the dark rehaut with the minute track.
   disc(ctx, 478, '#000');
+  crown(ctx);
   disc(ctx, 470, steel(ctx));
   disc(ctx, 438, '#000');
   disc(ctx, 430, '#141b2a');
@@ -166,22 +226,18 @@ export function drawDial(): Grid {
   }
   disc(ctx, 392, '#000');
 
-  // Midnight sunburst: the face catches the light along one diagonal and falls off at the rim.
-  disc(ctx, 386, '#25457f');
-  const burst = ctx.createConicGradient(-Math.PI / 2, CX, CY);
-  const glow = 'rgba(150,190,255,0.62)';
-  const none = 'rgba(150,190,255,0)';
-  burst.addColorStop(0, none);
-  burst.addColorStop(0.125, glow);
-  burst.addColorStop(0.26, none);
-  burst.addColorStop(0.49, none);
-  burst.addColorStop(0.625, glow);
-  burst.addColorStop(0.76, none);
-  burst.addColorStop(1, none);
-  disc(ctx, 386, burst);
-  const rim = ctx.createRadialGradient(CX, CY, 170, CX, CY, 386);
+  // Midnight sunburst: the brushing gathers the light towards the centre, it catches along one
+  // diagonal, and the face falls off to the rim.
+  disc(ctx, 386, '#2b5193');
+  const centre = ctx.createRadialGradient(CX, CY, 0, CX, CY, 330);
+  centre.addColorStop(0, 'rgba(140,186,255,0.62)');
+  centre.addColorStop(0.5, 'rgba(140,186,255,0.26)');
+  centre.addColorStop(1, 'rgba(132,178,255,0)');
+  disc(ctx, 386, centre);
+  sunburst(ctx);
+  const rim = ctx.createRadialGradient(CX, CY, 230, CX, CY, 386);
   rim.addColorStop(0, 'rgba(0,0,0,0)');
-  rim.addColorStop(1, 'rgba(0,0,0,0.4)');
+  rim.addColorStop(1, 'rgba(0,0,0,0.34)');
   disc(ctx, 386, rim);
 
   // Small seconds at 6: recessed, darker, with its own ring and track.
