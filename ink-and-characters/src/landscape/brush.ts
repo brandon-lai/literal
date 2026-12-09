@@ -76,7 +76,23 @@ export interface Stroke {
  * makes the painting's tone follow the brush whatever characters land where.
  */
 const AREA = new Map(Object.entries(atlasMeta.metrics).map(([c, m]) => [c, m.area] as const));
+const BOLD_AREA = new Map(Object.entries(atlasMeta.bold).map(([c, m]) => [c, m.area] as const));
 export const inkScale = (char: string) => clamp(Math.pow(0.25 / (AREA.get(char) ?? 0.25), 0.75), 0.55, 1.2);
+/** The share of its em square a character inks, in its regular or emboldened cell. */
+export const inkArea = (char: string, bold = false) => (bold ? BOLD_AREA : AREA).get(char) ?? 0.25;
+
+/** How strongly a character's bleed halo inks the paper around it (the glyph shader's gain). */
+export const BLEED_GAIN = 0.32;
+const CELL_PER_EM = (atlasMeta.cell / atlasMeta.em) ** 2;
+const fringeOf = (m: { mean: number[] }) => (1 - m.mean[0] / 255) * (m.mean[1] / 255) * CELL_PER_EM;
+const FRINGE = new Map(Object.entries(atlasMeta.metrics).map(([c, m]) => [c, fringeOf(m)] as const));
+const BOLD_FRINGE = new Map(Object.entries(atlasMeta.bold).map(([c, m]) => [c, fringeOf(m)] as const));
+/**
+ * The ink a character's bleed halo adds at full view, per em² at bleed 1. Where a glyph is
+ * a pixel or two across the shader blends the cell's mean coverage with its mean halo, so
+ * a dark cluster, whose characters bleed, lies a fifth darker than their area alone says.
+ */
+export const inkFringe = (char: string, bold = false) => BLEED_GAIN * ((bold ? BOLD_FRINGE : FRINGE).get(char) ?? 0.2);
 
 export type GlyphInit = Partial<Glyph> & Pick<Glyph, 'x' | 'y' | 'size' | 'char' | 'element' | 'part' | 'tone' | 'depth'>;
 

@@ -1,3 +1,4 @@
+import { BLEED_GAIN } from '../landscape/brush';
 import { FALL_SAMPLES, H } from '../landscape/types';
 
 /*
@@ -229,7 +230,7 @@ void main() {
   float fibre = 1.0 + 0.9 * vnoise(vWorld / fibreScale, 7u) + 0.5 * vnoise(vWorld / (fibreScale * 0.37), 11u);
   fibre = mix(1.0, fibre, smoothstep(2.0, 6.0, fibreScale * uScale));
   float spread = mix(halo.g, halo.b, wet);
-  float bleed = clamp(spread * (vShade.w * 0.32 + wet * 0.28) * fibre, 0.0, 1.0);
+  float bleed = clamp(spread * (vShade.w * ${BLEED_GAIN.toFixed(2)} + wet * 0.28) * fibre, 0.0, 1.0);
   float ink = 1.0 - (1.0 - cov) * (1.0 - bleed);
   float alpha = ink * opacity;
 

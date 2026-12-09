@@ -32,15 +32,18 @@ const FLOATS = 16;
 const CELL_SCALE = atlasMeta.cell / atlasMeta.em;
 const SEAL_GLYPH = 0.74;
 
-const layerOf = new Map(atlasMeta.chars.map((c, i) => [c, i] as const));
+// The font's own cells, then the emboldened ones (see BOLD in tools/build_glyphs.py).
+const cells: { key: string; mean: number[] }[] = [
+  ...atlasMeta.chars.map((c) => ({ key: c, mean: atlasMeta.metrics[c as keyof typeof atlasMeta.metrics].mean })),
+  ...Object.entries(atlasMeta.bold).map(([c, m]) => ({ key: `bold:${c}`, mean: m.mean })),
+];
+const layerOf = new Map(cells.map((c, i) => [c.key, i] as const));
 // Each cell's exact mean coverage and halos, for the coverage texture's 1x1 mip level.
-const coverMeans = Uint8Array.from(
-  atlasMeta.chars.flatMap((c) => [...atlasMeta.metrics[c as keyof typeof atlasMeta.metrics].mean.map(Math.round), 255]),
-);
+const coverMeans = Uint8Array.from(cells.flatMap((c) => [...c.mean.map(Math.round), 255]));
 
-export function layer(char: string): number {
-  const i = layerOf.get(char);
-  if (i === undefined) throw new Error(`no atlas cell for ${char}`);
+export function layer(char: string, bold = false): number {
+  const i = layerOf.get(bold ? `bold:${char}` : char);
+  if (i === undefined) throw new Error(`no atlas cell for ${bold ? 'bold ' : ''}${char}`);
   return i;
 }
 
@@ -127,7 +130,7 @@ export class Renderer {
       data.set([g.x, g.y, g.size, g.rot], o);
       data.set(g.p, o + 4);
       data.set([g.tone, g.blur, g.bleed, g.birth], o + 8);
-      data.set([layer(g.char), g.anim, g.paint, g.depth], o + 12);
+      data.set([layer(g.char, g.bold), g.anim, g.paint, g.depth], o + 12);
     });
     const gl = this.gl;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.instances);

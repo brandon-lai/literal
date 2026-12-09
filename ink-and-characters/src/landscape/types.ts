@@ -38,6 +38,8 @@ export interface Glyph {
   anim: Anim;
   p: [number, number, number, number];
   paint: Paint;
+  /** Drawn from the character's emboldened cell (the 山 the reel's zoom lands on). */
+  bold?: boolean;
 }
 
 export interface Landmarks {

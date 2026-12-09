@@ -5,7 +5,8 @@ Outputs (all committed, so the app never needs the source font at runtime):
   src/assets/glyphs/msdf.png    one 192x192 MSDF cell per glyph, stacked vertically (RGB)
   src/assets/glyphs/cover.png   the same cells as exact-area coverage (R), a bleed halo (G)
                             and a wide wet halo used while ink lands (B)
-  src/data/glyphs.json      cell geometry, glyph order and per-glyph ink metrics
+  src/data/glyphs.json      cell geometry, glyph order and per-glyph ink metrics, and
+                            after the font's own glyphs, the emboldened cells (BOLD)
   src/assets/fonts/wenkai-tc-subset.woff2   UI subset for the tooltip and labels
                             (--ui-only rebuilds just this, after the interface's text changes)
 
@@ -20,6 +21,7 @@ Font:  LXGW WenKai TC v1.530 (OFL-1.1). Fetch with
 from __future__ import annotations
 
 import argparse
+import ctypes
 import hashlib
 import json
 import subprocess
@@ -28,8 +30,10 @@ import tempfile
 from pathlib import Path
 
 import freetype
+import freetype.raw
 import numpy as np
 from fontTools import subset
+from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTFont
 from PIL import Image
 from scipy.ndimage import gaussian_filter
@@ -48,6 +52,14 @@ Y0 = -220           # font-unit y at the cell's bottom edge (ideographic em box 
 PX_RANGE = 8        # MSDF distance range in texels
 HALO_SIGMA = 6.0    # texels; bleed halo
 WET_SIGMA = 14.0    # texels; wide halo for ink landing
+
+# Characters that also get an emboldened cell, and by how many font units the outline
+# grows (FreeType's FT_Outline_Embolden, the synthetic bold browsers use). The patch of
+# 山 the reel's zoom lands on is set in these: separated so each can be read, regular
+# 山 carry about half the ink of the overlapping strokes around them, and the patch
+# showed as a pale disc at full view. At 60 units 山 covers 0.33 of its em, not 0.19, and
+# still reads as a brush-written 山 with open counters.
+BOLD = {"山": 60}
 
 PINYIN = "āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜüÜĀÁǍÀĒÉĚÈĪÍǏÌŌÓǑÒŪÚǓÙ"
 UI_PUNCT = "‘’“”–—…·×→←↑↓＋－，。、：；「」『』（）〈〉《》\u3000"
@@ -146,6 +158,60 @@ def coverage_cell(face: freetype.Face, char: str) -> np.ndarray:
     return cell
 
 
+def bold_font(font: Path, char: str, strength: int, tmp: Path) -> Path:
+    """A one-glyph copy of the font whose `char` is emboldened by `strength` font units.
+
+    The outline grows by half the strength on every side; FreeType grows it up and to the
+    right, so it is moved back to keep the glyph centred where the regular one is.
+    """
+    base = TTFont(font)
+    opts = subset.Options()
+    opts.notdef_outline = True
+    opts.drop_tables += ["meta"]
+    sub = subset.Subsetter(opts)
+    sub.populate(text=char)
+    sub.subset(base)
+    plain = tmp / "plain.ttf"
+    base.save(plain)
+    face = freetype.Face(str(plain))
+    face.load_char(char, freetype.FT_LOAD_NO_SCALE | freetype.FT_LOAD_NO_HINTING)
+    outline = face.glyph.outline
+    ref = ctypes.byref(outline._FT_Outline)
+    if freetype.raw.FT_Outline_Embolden(ref, strength) != 0:
+        raise RuntimeError(f"FT_Outline_Embolden failed for {char}")
+    freetype.raw.FT_Outline_Translate(ref, -(strength // 2), -(strength // 2))
+    pen = TTGlyphPen(None)
+    state = {"open": False}
+
+    def move_to(a, _ctx):
+        if state["open"]:
+            pen.closePath()
+        pen.moveTo((a.x, a.y))
+        state["open"] = True
+
+    def line_to(a, _ctx):
+        pen.lineTo((a.x, a.y))
+
+    def conic_to(a, b, _ctx):
+        pen.qCurveTo((a.x, a.y), (b.x, b.y))
+
+    def cubic_to(*_args):
+        raise RuntimeError("a TrueType outline has no cubic segments")
+
+    outline.decompose(None, move_to=move_to, line_to=line_to, conic_to=conic_to, cubic_to=cubic_to)
+    if state["open"]:
+        pen.closePath()
+    name = base.getBestCmap()[ord(char)]
+    glyph = pen.glyph()
+    glyph.recalcBounds(base["glyf"])
+    base["glyf"][name] = glyph
+    # FreeType places a TrueType outline by its left side bearing, so that moves too.
+    base["hmtx"][name] = (base["hmtx"][name][0], glyph.xMin)
+    out = tmp / f"bold-{ord(char):x}.ttf"
+    base.save(out)
+    return out
+
+
 def msdf_inside(msdf: np.ndarray) -> np.ndarray:
     m = msdf.astype(np.float64) / 255.0
     med = np.maximum(np.minimum(m[..., 0], m[..., 1]), np.minimum(np.maximum(m[..., 0], m[..., 1]), m[..., 2]))
@@ -180,40 +246,54 @@ def main() -> int:
         return 1
     assert tt["head"].unitsPerEm == 1000
 
+    msdf_rows, cover_rows, metrics, bold = [], [], {}, {}
+
+    def add_cell(cell_font: Path, face: freetype.Face, c: str, tmp: Path) -> dict | None:
+        msdf = msdf_cell(cell_font, c, tmp)
+        cov = coverage_cell(face, c)
+        # The two representations must agree on the shape.
+        inside = msdf_inside(msdf)
+        solid = cov > 0.5
+        iou = (inside & solid).sum() / max(1, (inside | solid).sum())
+        if iou < 0.97:
+            print(f"{c}: MSDF and coverage disagree (IoU {iou:.3f})", file=sys.stderr)
+            return None
+        halo = gaussian_filter(cov, HALO_SIGMA, mode="constant")
+        wet = gaussian_filter(cov, WET_SIGMA, mode="constant")
+        wet = wet / max(wet.max(), 1e-6)
+        halo = halo / max(halo.max(), 1e-6)
+        rgb = np.stack([cov, halo, wet], axis=-1)
+        msdf_rows.append(msdf)
+        cover_rows.append(np.clip(np.round(rgb * 255), 0, 255).astype(np.uint8))
+        ys, xs = np.nonzero(cov > 0.02)
+        em = 1000 * SCALE
+        return {
+            "area": round(float(cov.sum()) / (em * em), 5),
+            "bbox": [
+                round((xs.min() - (-X0 * SCALE)) / em, 4),
+                round(((CELL + Y0 * SCALE) - (ys.max() + 1)) / em + 0.0, 4),
+                round((xs.max() + 1 - (-X0 * SCALE)) / em, 4),
+                round(((CELL + Y0 * SCALE) - ys.min()) / em, 4),
+            ],
+            "iou": round(float(iou), 4),
+            # The cell's exact mean as stored, for the texture's 1x1 mip level (see gl.ts).
+            "mean": [round(float(v), 2) for v in cover_rows[-1].reshape(-1, 3).mean(axis=0)],
+        }
+
     face = freetype.Face(str(font))
-    msdf_rows, cover_rows, metrics = [], [], {}
     with tempfile.TemporaryDirectory() as td:
         for c in chars:
-            msdf = msdf_cell(font, c, Path(td))
-            cov = coverage_cell(face, c)
-            # The two representations must agree on the shape.
-            inside = msdf_inside(msdf)
-            solid = cov > 0.5
-            iou = (inside & solid).sum() / max(1, (inside | solid).sum())
-            if iou < 0.97:
-                print(f"{c}: MSDF and coverage disagree (IoU {iou:.3f})", file=sys.stderr)
+            m = add_cell(font, face, c, Path(td))
+            if m is None:
                 return 1
-            halo = gaussian_filter(cov, HALO_SIGMA, mode="constant")
-            wet = gaussian_filter(cov, WET_SIGMA, mode="constant")
-            wet = wet / max(wet.max(), 1e-6)
-            halo = halo / max(halo.max(), 1e-6)
-            rgb = np.stack([cov, halo, wet], axis=-1)
-            msdf_rows.append(msdf)
-            cover_rows.append(np.clip(np.round(rgb * 255), 0, 255).astype(np.uint8))
-            ys, xs = np.nonzero(cov > 0.02)
-            em = 1000 * SCALE
-            metrics[c] = {
-                "area": round(float(cov.sum()) / (em * em), 5),
-                "bbox": [
-                    round((xs.min() - (-X0 * SCALE)) / em, 4),
-                    round(((CELL + Y0 * SCALE) - (ys.max() + 1)) / em + 0.0, 4),
-                    round((xs.max() + 1 - (-X0 * SCALE)) / em, 4),
-                    round(((CELL + Y0 * SCALE) - ys.min()) / em, 4),
-                ],
-                "iou": round(float(iou), 4),
-                # The cell's exact mean as stored, for the texture's 1x1 mip level (see gl.ts).
-                "mean": [round(float(v), 2) for v in cover_rows[-1].reshape(-1, 3).mean(axis=0)],
-            }
+            metrics[c] = m
+        # The emboldened cells follow the font's own, in BOLD's order.
+        for c, strength in BOLD.items():
+            bf = bold_font(font, c, strength, Path(td))
+            m = add_cell(bf, freetype.Face(str(bf)), c, Path(td))
+            if m is None:
+                return 1
+            bold[c] = {**m, "strength": strength}
 
     out_dir = ROOT / "src/assets/glyphs"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -229,13 +309,16 @@ def main() -> int:
         "emBox": {"left": -X0 * SCALE / CELL, "top": em_top / CELL, "size": 1000 * SCALE / CELL},
         "chars": chars,
         "metrics": metrics,
+        "bold": bold,
     }
     (ROOT / "src/data/glyphs.json").write_text(json.dumps(info, ensure_ascii=False, indent=1) + "\n")
 
     if not build_ui_subset(ui_font, chars):
         return 1
     print(f"{len(chars)} glyphs: {''.join(chars)}")
-    print("min IoU", min(m["iou"] for m in metrics.values()))
+    for c, m in bold.items():
+        print(f"bold {c}: covers {m['area']:.3f} of the em ({metrics[c]['area']:.3f} regular)")
+    print("min IoU", min(m["iou"] for m in [*metrics.values(), *bold.values()]))
     return 0
 
 
