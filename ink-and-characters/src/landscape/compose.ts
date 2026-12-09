@@ -258,7 +258,7 @@ function layout(world: World, vn: ValueNoise, r: Rng): Layout {
   // middle of the paper and leaning either way, fading into the mist band below its waist.
   let sm = mountain(vn, r, {
     cx: r.range(0.38, 0.62), base: 0.8, wid: r.range(0.46, 0.56), hei: r.range(0.6, 0.67), seed: seed(),
-    layers: 10, reso: 80, pow: r.range(1.0, 1.45), amp: r.range(0.45, 0.7), apex: r.range(-0.2, 0.2), skirt: 0.06,
+    layers: 10, reso: 80, pow: r.range(1.0, 1.45), amp: r.range(0.45, 0.7), apex: r.range(-0.2, 0.2), skirt: 0.06, sway: 0.12,
   });
   // Clear of the inscription.
   let over = 0;
@@ -340,7 +340,7 @@ function layout(world: World, vn: ValueNoise, r: Rng): Layout {
     const out = Math.sign(o.cx - sm.cx) || 1;
     let m = mountain(vn, r, {
       cx: o.cx, base: o.base, wid: o.wid, hei: o.hei, seed: seed(),
-      layers: 8, reso: 60, pow: 1.1, amp: 0.6, apex: out * r.range(-0.1, 0.25), skirt: 0.06,
+      layers: 8, reso: 60, pow: 1.1, amp: 0.6, apex: out * r.range(-0.1, 0.25), skirt: 0.06, sway: 0.12,
     });
     for (let step = 0; step < 24 && hidesFalls(m); step++) m = shifted(m, out * 0.01);
     const y0 = o.base - r.range(0.05, 0.14);
@@ -355,7 +355,7 @@ function layout(world: World, vn: ValueNoise, r: Rng): Layout {
     const base = r.range(0.95, 1.01);
     const m = mountain(vn, r, {
       cx: -0.05 + (1.1 * (j + r.range(0.3, 0.7))) / nF, base, wid: r.range(0.3, 0.42), hei: r.range(0.13, 0.18), seed: seed(),
-      layers: 6, reso: 50, pow: 1, amp: 0.7, apex: r.range(-0.3, 0.3), skirt: 0.05,
+      layers: 6, reso: 50, pow: 1, amp: 0.7, apex: r.range(-0.3, 0.3), skirt: 0.05, sway: 0.1,
     });
     // Each foothill sinks into the mist at its own height (from noise, not the layout's stream).
     const sink = clamp(0.5 * (vn.noise(j * 3.7, 11.3) - 0.47), -0.06, 0.06);
@@ -658,7 +658,7 @@ function paintHeroPatch(p: Painter, r: Rng, spot: HeroSpot, form: Form): void {
   const sx = ny < 0 ? -nx : nx;
   const sy = ny < 0 ? -ny : ny;
   const at = (u: number, v: number): P => [x + ux * u + sx * v, y + uy * u + sy * v];
-  const chars = (rng: Rng) => (rng.chance(0.975) ? mountainRow[0] : mountainRow[1 + rng.int(mountainRow.length - 1)]);
+  const chars = (rng: Rng) => (rng.chance(0.985) ? mountainRow[0] : mountainRow[1 + rng.int(mountainRow.length - 1)]);
   // Up close every 山 stands clear of its neighbours: side by side they may come about
   // as close as the glyph is wide, but one above another they never touch, which would
   // read as 出.
@@ -675,13 +675,14 @@ function paintHeroPatch(p: Painter, r: Rng, spot: HeroSpot, form: Form): void {
     element: 'mountain', part: 'main-peak', depth: D.summit, chars, owner: form.id, blur: 0.05,
     size: PATCH_SIZE, tone: 1, pressMin: 0.85, noi: 0.3, wave: 12, pack: 1, fits,
   };
-  // Long strokes with the contour, one or two rows each with clear paper between them,
-  // so up close they read as lines of 山. Each is turned and bent a little its own way,
-  // so they converge and part, and some break where the brush runs dry.
-  let v = -PATCH_R * 0.95 + r.range(0, 0.002);
-  while (v < PATCH_R * 0.95) {
-    const core = 1 - Math.abs(v) / PATCH_R;
-    const len = r.range(0.75, 1.1) * PATCH_R * (1.3 + 0.8 * core);
+  // Long strokes with the contour, mostly two rows each with a little clear paper between
+  // them, so up close they read as lines of 山 and from further off as a tone as deep as
+  // the strokes around them. Each is turned and bent a little its own way, so they
+  // converge and part, and some break where the brush runs dry.
+  let v = -PATCH_R * 1.05 + r.range(0, 0.002);
+  while (v < PATCH_R * 1.05) {
+    const core = Math.max(0, 1 - Math.abs(v) / PATCH_R);
+    const len = r.range(0.75, 1.1) * PATCH_R * (1.65 + 0.6 * core);
     const u0 = r.range(-0.25, 0.25) * PATCH_R - len / 2;
     const turn = r.range(-0.09, 0.09);
     const bend = r.range(-5, 5);
@@ -692,13 +693,13 @@ function paintHeroPatch(p: Painter, r: Rng, spot: HeroSpot, form: Form): void {
       path.push(at(u0 + t * Math.cos(turn), v + t * Math.sin(turn) + bend * (c * c - (len * len) / 4) * 0.5));
     }
     if (r.chance(0.5)) path.reverse();
-    const rows = core > 0.2 && r.chance(0.7) ? 2 : 1;
+    const rows = core > 0.15 && r.chance(0.8) ? 2 : 1;
     p.stroke(path, {
       ...base, size: PATCH_SIZE * r.range(0.92, 1.08), tone: r.chance(0.7) ? r.range(0.85, 1) : r.range(0.55, 0.75),
       width: rows * PATCH_SIZE, dry: r.chance(0.35) ? r.range(0.05, 0.2) : 0,
       taper: (t) => Math.min(1, 5 * t, 4 * (1 - t)),
     }, r);
-    v += PATCH_SIZE * (rows * 0.95 + r.range(0.55, 1.15));
+    v += PATCH_SIZE * (rows * 0.95 + r.range(0.25, 0.6));
   }
   // A few strokes down the slope, across the others.
   const n = 2 + r.int(2);
@@ -924,7 +925,7 @@ function paint(p: Painter, L: Layout, rng: (label: string) => Rng, fallBottom: n
       paintMount(p, r, h.m, h.form, {
         element: 'mountain', part: 'main-peak', depth: h.depth, chars: peak, keep: h.keep,
         line: { size: 0.0027, tone: 0.85, width: 0.005 },
-        tex: { n: 16, len: 0.22, size: 0.0025, tone: [0.5, 0.95] },
+        tex: { n: 16, len: 0.22, size: 0.0025, tone: [0.5, 0.95], crest: true },
         foot: { size: 0.0026, tone: 0.5, scale: 0.8 },
         shade: { share: 0.35, amount: 0.035, radius: 0.006 },
         moss: 4,
@@ -941,7 +942,7 @@ function paint(p: Painter, L: Layout, rng: (label: string) => Rng, fallBottom: n
       paintMount(p, r, h.m, h.form, {
         element: 'mountain', part: 'main-peak', depth: h.depth, chars: peak, keep: h.keep,
         line: { size: 0.0028, tone: 0.9, width: 0.0058 },
-        tex: { n: 36, len: 0.24, size: 0.0025, tone: [0.55, 1] },
+        tex: { n: 40, len: 0.24, size: 0.0025, tone: [0.55, 1], crest: true },
         shade: { share: 0.35, amount: 0.04, radius: 0.006 },
         moss: 8,
       });
@@ -957,10 +958,22 @@ function paint(p: Painter, L: Layout, rng: (label: string) => Rng, fallBottom: n
       rim: 0.1, top: 0.02, scale: 1.2, salt: 21, avoid: heroP,
       style: { part: 'grove', depth: D.summit, size: 0.0022, tone: 0.85, keep: L.summit.keep },
     });
+    // Around the patch the texture opens up, each stroke lifting at its own distance, so
+    // the patch is where the flank's strokes thin out to, not a hole cut in them.
+    const calm = (x: number, y: number) => {
+      const dx = x - spot.x;
+      const dy = y - spot.y;
+      const d = Math.hypot(dx, dy);
+      if (d > PATCH_R * 3) return 1;
+      const a = Math.atan2(dy, dx);
+      const rag = 1 + 0.5 * (p.noise.noise(5 + 1.2 * Math.cos(a), 5 + 1.2 * Math.sin(a), 13.1) / 0.468 - 1);
+      return 0.05 + 0.95 * smoothstep(PATCH_R * 0.8, PATCH_R * 1.45, d / rag);
+    };
     paintMount(p, r, L.summit.m, L.summit.form, {
       element: 'mountain', part: 'main-peak', depth: D.summit, chars: peak, keep: L.summit.keep,
+      texKeep: (x, y) => L.summit.keep(x, y) * calm(x, y),
       line: { size: 0.0029, tone: 0.95, width: 0.0068 },
-      tex: { n: 100, len: 0.26, size: 0.0026, tone: [0.6, 1] },
+      tex: { n: 112, len: 0.26, size: 0.0026, tone: [0.6, 1], crest: true },
       shade: { share: 0.35, amount: 0.05, radius: 0.006 },
       moss: 22,
       spare: (x, y) => Math.hypot(x - spot.x, y - spot.y) < PATCH_R * 1.3,

@@ -49,6 +49,8 @@ export interface MountOpts {
   apex?: number;
   /** How far below the base the silhouette closes. */
   skirt?: number;
+  /** How far the inner contours sway sideways, as a share of the width. */
+  sway?: number;
 }
 
 export function mountain(vn: ValueNoise, rng: Rng, o: MountOpts): Mount {
@@ -61,6 +63,9 @@ export function mountain(vn: ValueNoise, rng: Rng, o: MountOpts): Mount {
   for (let j = 0; j < nl; j++) {
     hoff += rng.next() * (o.drop ?? 0.012) * o.hei;
     const p = 1 - j / nl;
+    // Each inner contour sways a little to one side, so their crests don't stack in a
+    // column down the middle of the form, which reads as a spine.
+    const sway = j === 0 ? 0 : (vn.noise(j * 1.7 + 3.3, 41.2, o.seed) / 0.468 - 1) * (o.sway ?? 0) * o.wid * (1 - p);
     const row: [number, number, number][] = [];
     for (let i = 0; i <= reso; i++) {
       const u = i / reso - 0.5;
@@ -69,7 +74,7 @@ export function mountain(vn: ValueNoise, rng: Rng, o: MountOpts): Mount {
       const m = Math.max(0.08, 1 + (o.amp ?? 1) * (vn.noise(u * Math.PI * (o.freq ?? 1) + 10, j * 0.15, o.seed) / 0.468 - 1));
       const h = c * m * p;
       if (j === 0) top = Math.max(top, h);
-      row.push([o.cx + u * o.wid * p, h, hoff]);
+      row.push([o.cx + u * o.wid * p + sway, h, hoff]);
     }
     raw.push(row);
   }
@@ -180,6 +185,13 @@ export interface TexOpts {
   per?: number;
   /** Whether a bunch may start here, as where the form is in sight. */
   ok?: (x: number, y: number) => boolean;
+  /**
+   * The contours are a mountain's, scaled copies of the silhouette nested toward its
+   * foot. Their crests stack in a column down the middle and the inner ones are narrow,
+   * so seed bunches by area and stop each stroke short of its contour's crest; otherwise
+   * the strokes pile into a spine of chevrons there.
+   */
+  crest?: boolean;
 }
 
 /** Anywhere along a contour but thicker toward the flanks, the crown kept lighter. */
@@ -231,16 +243,30 @@ export function bunches(vn: ValueNoise, rng: Rng, layers: P[][], o: TexOpts): Te
   const outer = layers[0];
   let apex = outer[0];
   for (const q of outer) if (q[1] < apex[1]) apex = q;
+  // Where each contour peaks, as an index along it.
+  const crestAt = layers.map((row) => {
+    let k = 0;
+    for (let i = 1; i < row.length; i++) if (row[i][1] < row[k][1]) k = i;
+    return k;
+  });
+  const crestX = (l: number) => layers[clamp(Math.round(l), 0, nl - 1)][crestAt[clamp(Math.round(l), 0, nl - 1)]][0];
   const at = (layer: number, j: number): P => {
     const l = clamp(layer, 0, nl - 1);
     const lo = Math.floor(l);
     const hi = Math.min(nl - 1, lo + 1);
     const f = l - lo;
-    const i = Math.round(clamp(j, 0, N - 1));
-    return [layers[lo][i][0] * (1 - f) + layers[hi][i][0] * f, layers[lo][i][1] * (1 - f) + layers[hi][i][1] * f];
+    const jj = clamp(j, 0, N - 1);
+    const i0 = Math.floor(jj);
+    const i1 = Math.min(N - 1, i0 + 1);
+    const g = jj - i0;
+    const pt = (row: P[]): P => [row[i0][0] * (1 - g) + row[i1][0] * g, row[i0][1] * (1 - g) + row[i1][1] * g];
+    const a = pt(layers[lo]);
+    const b = pt(layers[hi]);
+    return [a[0] * (1 - f) + b[0] * f, a[1] * (1 - f) + b[1] * f];
   };
   // A path from (layer l0, index j0) to (l1, j1), one point per contour index or per
-  // tenth of a layer, whichever is more, with the nervous wobble of the contours.
+  // tenth of a layer, whichever is more, with the nervous wobble of the contours. Points
+  // beyond the outer or inner contour are left out, not piled up at the edge.
   const trace = (l0: number, j0: number, l1: number, j1: number): P[] => {
     const n = Math.max(2, Math.ceil(Math.max(Math.abs(j1 - j0), 10 * Math.abs(l1 - l0))));
     const path: P[] = [];
@@ -248,16 +274,57 @@ export function bunches(vn: ValueNoise, rng: Rng, layers: P[][], o: TexOpts): Te
       const u = k / n;
       const l = l0 + (l1 - l0) * u;
       const j = j0 + (j1 - j0) * u;
-      if (j < 0 || j > N - 1) continue;
+      if (j < 0 || j > N - 1 || l < 0 || l > nl - 1) continue;
       const [x, y] = at(l, j);
       const amp = noi(clamp(l, 0, nl - 1) + 1);
       path.push([x + amp * (vn.noise(x * 600, j * 0.5) - 0.468), y + amp * (vn.noise(y * 600, j * 0.5 + 31.7) - 0.468)]);
     }
     return path;
   };
+  // A stroke of its own in the picture plane rather than along the contours: from `q`
+  // heading `ang` (radians, y down) for `len`, turning by `bend` as it goes, with a
+  // slight tremor. Off the contour grid, no two of them line up.
+  const sweep = (q: P, ang: number, len: number, bend: number, tremor: number): P[] => {
+    const n = Math.max(6, Math.ceil(len / 0.0015));
+    const ph = rng.range(0, 64);
+    const path: P[] = [];
+    let [x, y] = q;
+    for (let k = 0; k <= n; k++) {
+      const u = k / n;
+      path.push([x + tremor * (vn.noise(ph + u * 5, 3.3) - 0.468), y + tremor * (vn.noise(ph + u * 5, 9.1) - 0.468)]);
+      const a = ang + bend * u;
+      x += (Math.cos(a) * len) / n;
+      y += (Math.sin(a) * len) / n;
+    }
+    return path;
+  };
+  // Heading along a path at `u`, pointed the way the path runs downhill.
+  const heading = (path: readonly P[], u: number): number => {
+    const k = clamp(Math.round(u * (path.length - 1)), 1, path.length - 2);
+    let dx = path[k + 1][0] - path[k - 1][0];
+    let dy = path[k + 1][1] - path[k - 1][1];
+    if (path[path.length - 1][1] < path[0][1]) {
+      dx = -dx;
+      dy = -dy;
+    }
+    return Math.atan2(dy, dx);
+  };
+  // Keep a stroke drawn off the grid from running straight down the picture, where a few
+  // of them would read as a ruled line: at least `min` radians off the vertical.
+  const offPlumb = (ang: number, min: number): number => {
+    const d = Math.atan2(Math.sin(ang - Math.PI / 2), Math.cos(ang - Math.PI / 2));
+    if (Math.abs(d) >= min) return ang;
+    return Math.PI / 2 + (d >= 0 ? 1 : -1) * min;
+  };
+  const lengthOf = (path: readonly P[]) => {
+    let s = 0;
+    for (let i = 1; i < path.length; i++) s += Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]);
+    return s;
+  };
   const out: TexStroke[] = [];
   const push = (path: P[], layer: number, mid: number, lead: boolean, right: boolean, weight: number, scale: number, brk: number) => {
-    if (path.length < 3) return;
+    // A stroke too short to run is a dot, and a dot of overlapping characters is a blot.
+    if (path.length < 3 || lengthOf(path) < 0.004) return;
     const down = path[path.length - 1][1] > path[0][1];
     // The brush lifts for a moment and comes down again further on.
     if (path.length >= 8 && rng.chance(brk)) {
@@ -281,7 +348,10 @@ export function bunches(vn: ValueNoise, rng: Rng, layers: P[][], o: TexOpts): Te
       // Shade gathers toward the shadowed edge, so shaded bunches favour the outer contours.
       l0 = (shaded ? rng.next() ** 1.5 : rng.next()) * (nl - 1);
       q = at(l0, m0 * (N - 1));
-      found = (t >= 12 || q[0] >= apex[0] === shaded) && (!o.ok || o.ok(q[0], q[1]));
+      found = (t >= 12 || q[0] >= apex[0] === shaded) && (!o.ok || o.ok(q[0], q[1])) &&
+        // An inner contour is a smaller copy of the outer, so by area it gets fewer bunches,
+        // and fewer still near its crest, where the crests below would stack them in a column.
+        (!o.crest || rng.chance((1 - l0 / nl) ** 0.5 * (l0 < 1 ? 1 : 0.3 + 0.7 * smoothstep(0.002, 0.016, Math.abs(q[0] - crestX(l0))))));
     }
     if (!found) continue;
     const right = q[0] >= apex[0];
@@ -295,38 +365,69 @@ export function bunches(vn: ValueNoise, rng: Rng, layers: P[][], o: TexOpts): Te
     const h0 = Math.exp(rng.range(Math.log(0.25), 0)) * len * (right ? 1.15 - 0.55 * w0 : 0.7);
     let leadPath: P[] = [];
     let leadMid = 0;
-    let leadLen = 0;
     for (let s = 0; s <= k; s++) {
       const layer = clamp(l0 + s * step * rng.range(0.7, 1.3), 0, nl - 1);
       const mid = Math.floor(clamp(m0 + rng.range(-0.012, 0.012)) * N);
       const hlen = Math.floor(h0 * (s === 0 ? 1 : rng.range(0.3, 0.95)) * N);
-      const path = trace(layer, mid - hlen, layer, mid + hlen);
-      const weight = s === 0 ? w0 : w0 * (right ? rng.range(0.5, 0.9) : rng.range(0.3, 0.8));
+      let j0 = mid - hlen;
+      let j1 = mid + hlen;
+      let lit = false;
+      if (o.crest && layer >= 1) {
+        // Texture runs down from a crest on one side; it doesn't arch over it. The gap
+        // left is ragged, so the crest isn't a clean parting either. The near face of an
+        // inner ridge catches the light: strokes climbing it stop further short of the
+        // crest, and go lightly where they reach it.
+        const ia = crestAt[Math.round(layer)];
+        if (mid < ia) {
+          const end = ia - (rng.range(1.2, 3.6) * (N - 1)) / 50;
+          lit = j1 > end;
+          j1 = Math.min(j1, end);
+        } else j0 = Math.max(j0, ia + (rng.range(0.4, 2.4) * (N - 1)) / 50);
+      }
+      const path = trace(layer, j0, layer, j1);
+      let weight = s === 0 ? w0 : w0 * (right ? rng.range(0.5, 0.9) : rng.range(0.3, 0.8));
+      // Near-level strokes, where a contour flattens over its crest, are kept light: dark
+      // ones stack into a column of dashes down the middle of the peak.
+      if (o.crest && layer >= 1 && path.length >= 2) {
+        const dx = Math.abs(path[path.length - 1][0] - path[0][0]);
+        const dy = Math.abs(path[path.length - 1][1] - path[0][1]);
+        if (lit || dy < 0.45 * dx) weight = Math.min(weight, 0.3 + 0.15 * (dy / (0.45 * dx + 1e-9)));
+      }
       const scale = (s === 0 ? rng.range(0.9, 1.3) : rng.range(0.75, 1.15)) * (right ? 1.3 : 0.9);
       if (s === 0) {
         leadPath = path;
         leadMid = mid;
-        leadLen = hlen;
       }
       push(path, layer, mid / N, s === 0, right, weight, scale, s === 0 ? 0.18 : 0.35);
     }
     if (!right || leadPath.length < 6) continue;
-    // A fork: partway down the lead a branch leaves it and drifts off across the
+    const leadWorld = lengthOf(leadPath);
+    const tremor = 0.2 * noi(clamp(l0, 0, nl - 1) + 1);
+    // A fork: partway down the lead a branch leaves it, turning off downhill across the
     // contours, lighter than the lead and narrowing away from it.
     if (rng.chance(0.4)) {
-      const dir = leadPath[leadPath.length - 1][1] > leadPath[0][1] ? 1 : -1;
-      const jf = leadMid + dir * leadLen * rng.range(-0.1, 0.4);
-      const flen = leadLen * rng.range(0.5, 1);
-      const dl = rng.range(0.4, 1.1) * (rng.chance(0.75) ? 1 : -1);
-      push(trace(l0, jf, l0 + dl, jf + dir * flen), l0, jf / N, false, right, w0 * rng.range(0.45, 0.8), rng.range(0.8, 1.15), 0.2);
+      const u = rng.range(0.3, 0.7);
+      const a = heading(leadPath, u);
+      const turn = Math.cos(a) >= 0 ? 1 : -1;
+      const k = Math.round(u * (leadPath.length - 1));
+      const bend = turn * rng.range(0, 0.3);
+      const ang = offPlumb(a + turn * rng.range(0.25, 0.6), rng.range(0.35, 0.55) + Math.abs(bend));
+      const path = sweep(leadPath[k], ang, clamp(leadWorld * rng.range(0.35, 0.7), 0.01, 0.06), bend, tremor);
+      push(path, l0, leadMid / N, false, right, w0 * rng.range(0.45, 0.8), rng.range(0.8, 1.15), 0.2);
     }
-    // A short stroke cutting down through the bunch, across its contours.
+    // A short stroke cutting down through the bunch, across its contours, each at a
+    // slant of its own.
     if (rng.chance(0.3)) {
-      const jc = leadMid + rng.range(-0.7, 0.7) * leadLen;
-      const drift = rng.range(0.004, 0.025) * N * (rng.chance(0.5) ? 1 : -1);
-      const span = rng.range(1.2, 2.6);
-      const top = l0 - rng.range(0.3, 0.9);
-      push(trace(top, jc, top + span, jc + drift), top, jc / N, false, right, rng.range(0.3, 0.75), rng.range(0.75, 1.1), 0.15);
+      const u = rng.range(0.15, 0.85);
+      const a = heading(leadPath, u);
+      const down = a + (Math.cos(a) >= 0 ? 1 : -1) * Math.PI / 2;
+      const bend = rng.range(-0.3, 0.3);
+      const ang = offPlumb(down + rng.range(0.2, 0.6) * (rng.chance(0.5) ? 1 : -1), rng.range(0.3, 0.5) + Math.abs(bend) / 2);
+      const len = clamp(leadWorld * rng.range(0.25, 0.55), 0.008, 0.05);
+      const k = Math.round(u * (leadPath.length - 1));
+      const back = len * rng.range(0.25, 0.45);
+      const q: P = [leadPath[k][0] - Math.cos(ang) * back, leadPath[k][1] - Math.sin(ang) * back];
+      push(sweep(q, ang - bend / 2, len, bend, tremor), l0, leadMid / N, false, right, rng.range(0.3, 0.75), rng.range(0.75, 1.1), 0.15);
     }
   }
   return out;
@@ -400,6 +501,8 @@ export interface MountStyle {
   /** Ink wash laid along this share of the texture strokes, heavier on the shadowed right. */
   shade?: { share: number; amount: number; radius: number; maxLayer?: number };
   keep?: (x: number, y: number) => number;
+  /** The keep for the texture strokes alone, where it differs from the outline's. */
+  texKeep?: (x: number, y: number) => number;
   blur?: number;
   /** How many moss dots (苔點) along the ridges and at the feet of the texture. */
   moss?: number;
@@ -430,8 +533,9 @@ export function paintMount(p: Painter, rng: Rng, m: Mount, form: Form, st: Mount
   // A stroke's weight sets everything else: a heavy one is several rows of close-set,
   // overlapping characters, near-black, and a light one a single dry row. The heaviest
   // go down first, so they claim their ground before the paler ones around them.
+  const texKeep = st.texKeep ?? st.keep;
   const strokes = bunches(p.noise, rng, m.layers, {
-    ...st.tex, ok: (x, y) => p.world.ownerAt(x, y) === form.id && (st.keep?.(x, y) ?? 1) > 0.3,
+    ...st.tex, ok: (x, y) => p.world.ownerAt(x, y) === form.id && (texKeep?.(x, y) ?? 1) > 0.3,
   }).sort((a, b) => b.weight - a.weight);
   const ts = st.tex.size * 0.62;
   const [lo, hi] = st.tex.tone;
@@ -443,7 +547,7 @@ export function paintMount(p: Painter, rng: Rng, m: Mount, form: Form, st: Mount
     const turn = turning(t.path);
     const down = t.down ? (u: number) => u : (u: number) => 1 - u;
     p.stroke(t.path, {
-      ...base, size, tone, owner: form.id,
+      ...base, keep: texKeep, size, tone, owner: form.id,
       // A loaded brush never skips; any dryness at all leaves a quarter of the stroke bare.
       dry: w > 0.7 ? 0 : 0.42 * (1 - w) ** 1.5 + (t.right ? 0 : 0.1),
       pressMin: 0.45, noi: 0.3, wave: 24,

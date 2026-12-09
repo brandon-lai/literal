@@ -90,7 +90,7 @@ export class Painter {
    * ragged rather than a fade. Below 0, each glyph draws its own.
    */
   private cut = -1;
-  /** Discs already painted in full, which no later character enters. */
+  /** Patches already painted in full, which no later character enters. */
   private held: { x: number; y: number; r: number }[] = [];
 
   constructor(readonly world: World, readonly noise: ValueNoise) {}
@@ -99,8 +99,17 @@ export class Painter {
     this.held.push({ x, y, r });
   }
 
+  // A held patch is no disc: its edge wanders between 0.9 and 1.25 of its radius.
   private isHeld(x: number, y: number): boolean {
-    for (const h of this.held) if ((x - h.x) ** 2 + (y - h.y) ** 2 < h.r * h.r) return true;
+    for (const h of this.held) {
+      const dx = x - h.x;
+      const dy = y - h.y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 >= (1.25 * h.r) ** 2) continue;
+      const a = Math.atan2(dy, dx);
+      const edge = 0.9 + 0.35 * clamp(this.noise.noise(3 + 1.4 * Math.cos(a), 3 + 1.4 * Math.sin(a), h.x * 97) / 0.936);
+      if (d2 < (edge * h.r) ** 2) return true;
+    }
     return false;
   }
 
