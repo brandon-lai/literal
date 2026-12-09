@@ -6,7 +6,7 @@ import type { Landmarks } from './landscape/types';
  * The record-mode sequence, PRD page 4, about 20 s:
  *   0–3     blank paper; ink blooms in, back to front
  *   3–8     the full painting; mist drifts, water shimmers through 水 波 流
- *   8–12.5  one slow continuous zoom into the main peak until 山 fills the frame
+ *   8–12.5  one slow continuous zoom into the main peak until a few dozen 山 fill the frame
  *   12.5–14 hold on 山 (1.5 s); the suggested cover frame is 13 s
  *   14–17   out to the top of the falls and down the streaming 瀑 to the boat
  *   17–18   settle on 舟 with 人 aboard (a full second before the pull-back)
@@ -28,8 +28,6 @@ const T = {
   pullBack: [18, 19.3],
 } as const;
 
-/** How much of the short side 山 fills when the zoom lands. */
-const HERO_FILL = 0.8;
 /** Short side of the frame, in world units, while following the falls and at the boat. */
 const FALLS_SHORT = 0.085;
 const BOAT_SHORT = 0.06;
@@ -66,7 +64,7 @@ export interface Sequence {
  */
 export function buildSequence(lm: Landmarks, short: number): Sequence {
   const w = (worldShort: number) => worldShort / short;
-  const hero: Cam = { x: lm.hero.x, y: lm.hero.y, w: w(lm.hero.size / HERO_FILL) };
+  const hero: Cam = { x: lm.hero.x, y: lm.hero.y, w: w(lm.hero.frame) };
   const fp = lm.fallPath;
   const lipY = fp.y0 + 0.045;
   const lip: Cam = { x: fallX(fp, lipY), y: lipY, w: w(FALLS_SHORT) };

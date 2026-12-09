@@ -474,6 +474,8 @@ async function stills() {
       ...seeds.map((s) => [`${s}-${pal}`, `palette=${pal}&seed=${encodeURIComponent(s)}`, 20]),
       [`heron-mid-${pal}`, `palette=${pal}`, 10.5],
       [`heron-shan-${pal}`, `palette=${pal}`, 13],
+      // The zoom and the hold, for review frame by frame.
+      ...[8, 9.5, 11, 12.5, 14].map((t) => [`heron-t${String(t.toFixed(1)).padStart(4, '0')}-${pal}`, `palette=${pal}`, t]),
     ];
     const only = process.env.ONLY?.split(',');
     for (const [name, query, t] of shots.filter(([n]) => !only || only.includes(n))) {

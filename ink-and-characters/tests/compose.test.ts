@@ -94,20 +94,28 @@ describe.each(SEEDS)('seed %s', (seed) => {
     expect([...seen].sort()).toEqual([...SHIMMER].sort());
   });
 
-  test('the landing glyph is 山 and dominates the frame the camera lands on', () => {
+  test('the camera lands on a field of crisp 山 from the main peak', () => {
     const s = scene(seed);
     const h = s.landmarks.hero;
-    const hero = s.glyphs.find((g) => g.x === h.x && g.y === h.y);
-    expect(hero?.char).toBe('山');
-    expect(hero?.part).toBe('main-peak');
-    // The camera lands with 山 filling 80% of the frame's width (see sequence.ts).
-    const halfW = h.size / 0.8 / 2;
+    const centre = s.glyphs.find((g) => g.x === h.x && g.y === h.y);
+    expect(centre?.char).toBe('山');
+    expect(centre?.part).toBe('main-peak');
+    // The held view is h.frame wide and 16/9 as tall on the reel (see sequence.ts).
+    const halfW = h.frame / 2;
     const halfH = halfW * (16 / 9);
-    const inFrame = s.glyphs.filter((g) => g !== hero && Math.abs(g.x - h.x) < halfW && Math.abs(g.y - h.y) < halfH);
-    for (const g of inFrame) {
-      expect(g.size).toBeLessThan(h.size * 0.8);
-      // Nothing may sit on top of the landing glyph.
-      expect(Math.hypot(g.x - h.x, g.y - h.y)).toBeGreaterThan(h.size * 0.7);
+    const whole = s.glyphs.filter(
+      (g) => g.paint === Paint.Ink && Math.abs(g.x - h.x) + g.size / 2 < halfW && Math.abs(g.y - h.y) + g.size / 2 < halfH,
+    );
+    const shan = whole.filter((g) => g.char === '山');
+    expect(whole.length).toBeGreaterThanOrEqual(40);
+    expect(shan.length / whole.length).toBeGreaterThanOrEqual(0.9);
+    for (const g of whole) expect(g.part).toBe('main-peak');
+    // Up close no two 山 may stack into 出: one above another they keep clear.
+    for (const a of shan) {
+      for (const b of shan) {
+        if (a === b || Math.abs(a.x - b.x) > 0.3 * a.size) continue;
+        expect(Math.abs(a.y - b.y)).toBeGreaterThan(0.6 * Math.min(a.size, b.size));
+      }
     }
   });
 

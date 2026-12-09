@@ -8,6 +8,7 @@ import { chooser, rowOf, SHIMMER } from './rows';
 import { flanks, flatMount, mountain, paintMount, rock, type Mount, type MountStyle } from './shapes';
 import { groveTree, growPine, paintPine, registerPine, treeCluster, type Pine, type TreeStyle } from './trees';
 import { Anim, FALL_SAMPLES, H, Paint, type Glyph, type Landmarks, type Scene } from './types';
+import type { Stroke } from './brush';
 import { ValueNoise } from './vnoise';
 import { fall as makeFall, paintFall, paintRiver, paintShore, paintWisps, river as makeRiver, type Fall, type River } from './water';
 import { World, type Fill, type Form } from './world';
@@ -24,8 +25,10 @@ import { World, type Fill, type Form } from './world';
 
 export { H, rowOf, SHIMMER };
 
-/** Em size of the 山 the record sequence lands on. Nothing near it is as large. */
-const HERO_SIZE = 0.0048;
+/** Em size of the 山 in the patch the record sequence lands on. */
+const PATCH_SIZE = 0.0017;
+/** Radius of that patch, inside which the peak is all but entirely 山. */
+const PATCH_R = 0.024;
 
 /** Depths, from 0 (farthest) to 1 (nearest). */
 const D = {
@@ -59,7 +62,6 @@ interface Hill {
 }
 
 interface Layout {
-  hero: Landmarks['hero'];
   summit: Hill;
   shoulders: Hill[];
   foothills: Hill[];
@@ -93,7 +95,9 @@ export function composeScene(seed: string): Scene {
   world.raster();
   const fallBottom = visibleBottom(world, L.fall, D.fall, 0.86);
   const p = new Painter(world, vn);
-  paint(p, L, rng, fallBottom);
+  const spot = heroSpot(world, L, rng('hero-spot'));
+  paint(p, L, rng, fallBottom, spot);
+  const hero = heroFrame(p.glyphs, spot);
   const baked = world.bake(vn);
 
   computeBleed(p.glyphs);
@@ -105,7 +109,7 @@ export function composeScene(seed: string): Scene {
     .sort((a, b) => order(a.g) - order(b.g) || a.g.depth - b.g.depth || a.i - b.i)
     .map(({ g }) => g);
 
-  return { seed, glyphs, landmarks: landmarks(L, fallBottom), wash: baked.wash, occ: baked.occ };
+  return { seed, glyphs, landmarks: landmarks(L, fallBottom, hero), wash: baked.wash, occ: baked.occ };
 }
 
 /* ------------------------------------------------------------------ helpers */
@@ -216,10 +220,10 @@ function visibleBottom(world: World, f: Fall, depth: number, cap: number): numbe
   return cap;
 }
 
-function landmarks(L: Layout, fallBottom: number): Landmarks {
+function landmarks(L: Layout, fallBottom: number, hero: Landmarks['hero']): Landmarks {
   const f = L.fall;
   return {
-    hero: L.hero,
+    hero,
     waterfall: { x0: f.x(f.y0), y0: f.y0, x1: f.x(fallBottom), y1: fallBottom },
     fallPath: {
       y0: f.y0,
@@ -250,15 +254,6 @@ function layout(world: World, vn: ValueNoise, r: Rng): Layout {
   const summit = hill(world, 'summit', sm, D.summit, sunk(vn, sm, mistFade(vn, 0.74, 0.86, 1.3)), {
     top: apexY, bottom: sm.base, rock: 0.5, earth: 0.45, ink: 0.08,
   });
-
-  // The landing 山 sits in the outline of the lit left shoulder, a third of the way down.
-  const target = apexY + r.range(0.3, 0.4) * sm.hei;
-  let i = apexI;
-  while (i > 0 && L0[i][1] < target) i--;
-  const a = L0[i];
-  const b = L0[Math.min(L0.length - 1, i + 1)];
-  const f = a[1] !== b[1] ? clamp((target - b[1]) / (a[1] - b[1])) : 0;
-  const hero = { x: b[0] + (a[0] - b[0]) * f + HERO_SIZE * 0.25, y: target + HERO_SIZE * 0.2, size: HERO_SIZE };
 
   // The falls drop from a cleft in the right flank in two or three stages. At each ledge
   // the water narrows over the lip and comes down a little to one side; the channel
@@ -502,7 +497,7 @@ function layout(world: World, vn: ValueNoise, r: Rng): Layout {
   world.add('seal', D.paper, [[seal.x - sq, seal.y - sq], [seal.x + sq, seal.y - sq], [seal.x + sq, seal.y + sq], [seal.x - sq, seal.y + sq]], null);
 
   return {
-    hero, summit, shoulders, foothills, farA, farB, banks, ledge, island, nearBanks, boulders, shores, rocks, pines,
+    summit, shoulders, foothills, farA, farB, banks, ledge, island, nearBanks, boulders, shores, rocks, pines,
     pavilion, house, fall: fallF, river: rv, riverForm, boat: bt, boatAt, moon, birds, seal,
   };
 }
@@ -511,12 +506,194 @@ function layout(world: World, vn: ValueNoise, r: Rng): Layout {
 
 const mountainRow = rowOf('mountain');
 
-/** The main peak is mostly 山, almost all of it around the landing glyph. */
+/**
+ * The main peak is mostly 山, more of it around the patch the zoom lands on, and all
+ * but a few in the patch itself.
+ */
 function peakChars(hero: P): MountStyle['chars'] {
   return (rng, x, y) => {
-    const share = Math.hypot(x - hero[0], y - hero[1]) < 0.07 ? 0.92 : 0.62;
+    const d = Math.hypot(x - hero[0], y - hero[1]);
+    const share = d < PATCH_R * 1.2 ? 0.97 : d < 0.07 ? 0.92 : 0.62;
     return rng.next() < share ? mountainRow[0] : mountainRow[1 + rng.int(mountainRow.length - 1)];
   };
+}
+
+/* ------------------------------------------------------------- the landing */
+
+interface HeroSpot {
+  x: number;
+  y: number;
+  /** The contour's direction there, pointing right. */
+  ux: number;
+  uy: number;
+}
+
+/**
+ * Where the zoom lands: on the summit's shaded flank beside the falls, the middle of
+ * the widest stretch of rock that the summit holds in front, clear of the falls, the
+ * shoulder and the mist.
+ */
+function heroSpot(world: World, L: Layout, r: Rng): HeroSpot {
+  const f = L.fall;
+  const id = L.summit.form.id;
+  const rings = [0.008, 0.014, 0.02, 0.026, 0.032, 0.038];
+  let best = { s: -Infinity, x: f.x(f.y0 + 0.08) + 0.04, y: f.y0 + 0.08 };
+  for (let y = f.y0 + 0.03; y <= 0.68; y += 0.003) {
+    const edge = f.x(y) + f.half(y);
+    for (let x = edge + 0.012; x < Math.min(1, edge + 0.12); x += 0.003) {
+      if (world.ownerAt(x, y) !== id || L.summit.keep(x, y) < 0.98) continue;
+      let clear = 0.044;
+      search: for (const rad of rings) {
+        for (let k = 0; k < 16; k++) {
+          const a = (k / 16) * 2 * Math.PI;
+          const qx = x + rad * Math.cos(a);
+          const qy = y + rad * Math.sin(a);
+          if (world.ownerAt(qx, qy) !== id || L.summit.keep(qx, qy) < 0.9) {
+            clear = rad;
+            break search;
+          }
+        }
+      }
+      // Room for the patch, then near the water rather than out on the flank, and high.
+      const s = Math.min(clear, PATCH_R + 0.006) - 0.3 * Math.max(0, x - edge - 0.05) - 0.04 * Math.max(0, y - f.y0 - 0.12) + 0.002 * r.next();
+      if (s > best.s) best = { s, x, y };
+    }
+  }
+  // The direction of the nearest contour, which the patch's strokes follow.
+  let ux = 1;
+  let uy = 0.6;
+  let bd = Infinity;
+  for (const line of L.summit.m.layers) {
+    for (let i = 1; i + 1 < line.length; i++) {
+      const d = (line[i][0] - best.x) ** 2 + (line[i][1] - best.y) ** 2;
+      if (d < bd) {
+        bd = d;
+        ux = line[i + 1][0] - line[i - 1][0];
+        uy = line[i + 1][1] - line[i - 1][1];
+      }
+    }
+  }
+  // Down to the right, turned toward a diagonal where the flank is steep, so the held
+  // view shows lines of 山 slanting across the frame rather than standing in columns.
+  if (ux < 0) {
+    ux = -ux;
+    uy = -uy;
+  }
+  const a = clamp(Math.atan2(uy, ux), 0.52, 0.96);
+  return { x: best.x, y: best.y, ux: Math.cos(a), uy: Math.sin(a) };
+}
+
+/**
+ * The patch the zoom lands on: the darkest rock on the flank, a knot of heavy texture
+ * strokes laid with the contour and a few across it, set in 山 a little larger than the
+ * rest of the peak's texture and close enough to fill the frame at the end of the zoom.
+ */
+function paintHeroPatch(p: Painter, r: Rng, spot: HeroSpot, form: Form): void {
+  const { x, y, ux, uy } = spot;
+  // Across the contour, pointing down the slope.
+  const nx = uy > 0 ? uy : -uy;
+  const ny = uy > 0 ? -ux : ux;
+  const sx = ny < 0 ? -nx : nx;
+  const sy = ny < 0 ? -ny : ny;
+  const at = (u: number, v: number): P => [x + ux * u + sx * v, y + uy * u + sy * v];
+  const chars = (rng: Rng) => (rng.chance(0.975) ? mountainRow[0] : mountainRow[1 + rng.int(mountainRow.length - 1)]);
+  // Up close every 山 stands clear of its neighbours: side by side they may come about
+  // as close as the glyph is wide, but one above another they never touch, which would
+  // read as 出.
+  const start = p.glyphs.length;
+  const fits = (gx: number, gy: number, size: number) => {
+    for (let i = start; i < p.glyphs.length; i++) {
+      const g = p.glyphs[i];
+      const m = (size + g.size) / 2;
+      if (((gx - g.x) / (0.8 * m)) ** 2 + ((gy - g.y) / (0.97 * m)) ** 2 < 0.9) return false;
+    }
+    return true;
+  };
+  const base: Stroke = {
+    element: 'mountain', part: 'main-peak', depth: D.summit, chars, owner: form.id, blur: 0.05,
+    size: PATCH_SIZE, tone: 1, pressMin: 0.85, noi: 0.3, wave: 12, pack: 1, fits,
+  };
+  // Long strokes with the contour, one or two rows each with clear paper between them,
+  // so up close they read as lines of 山. Each is turned and bent a little its own way,
+  // so they converge and part, and some break where the brush runs dry.
+  let v = -PATCH_R * 0.95 + r.range(0, 0.002);
+  while (v < PATCH_R * 0.95) {
+    const core = 1 - Math.abs(v) / PATCH_R;
+    const len = r.range(0.75, 1.1) * PATCH_R * (1.3 + 0.8 * core);
+    const u0 = r.range(-0.25, 0.25) * PATCH_R - len / 2;
+    const turn = r.range(-0.09, 0.09);
+    const bend = r.range(-5, 5);
+    const path: P[] = [];
+    for (let i = 0; i <= 18; i++) {
+      const t = (len * i) / 18;
+      const c = t - len / 2;
+      path.push(at(u0 + t * Math.cos(turn), v + t * Math.sin(turn) + bend * (c * c - (len * len) / 4) * 0.5));
+    }
+    if (r.chance(0.5)) path.reverse();
+    const rows = core > 0.2 && r.chance(0.7) ? 2 : 1;
+    p.stroke(path, {
+      ...base, size: PATCH_SIZE * r.range(0.92, 1.08), tone: r.chance(0.7) ? r.range(0.85, 1) : r.range(0.55, 0.75),
+      width: rows * PATCH_SIZE, dry: r.chance(0.35) ? r.range(0.05, 0.2) : 0,
+      taper: (t) => Math.min(1, 5 * t, 4 * (1 - t)),
+    }, r);
+    v += PATCH_SIZE * (rows * 0.95 + r.range(0.55, 1.15));
+  }
+  // A few strokes down the slope, across the others.
+  const n = 2 + r.int(2);
+  for (let k = 0; k < n; k++) {
+    const u = r.range(-0.6, 0.6) * PATCH_R;
+    const len = r.range(0.7, 1.2) * PATCH_R;
+    const v0 = r.range(-0.5, 0) * PATCH_R;
+    const lean = r.range(-0.35, 0.35);
+    const path: P[] = [];
+    for (let i = 0; i <= 12; i++) {
+      const t = (len * i) / 12;
+      path.push(at(u + lean * t, v0 + t));
+    }
+    p.stroke(path, {
+      ...base, size: PATCH_SIZE * r.range(0.85, 1.05), tone: r.range(0.78, 0.95), width: (1 + r.int(2)) * PATCH_SIZE,
+      taper: (t) => Math.min(1, 6 * t, 3 * (1 - t)),
+    }, r);
+  }
+  // Nothing smaller crowds in between: the held view shows the patch alone.
+  p.hold(x, y, PATCH_R * 0.75);
+}
+
+/**
+ * The held view: the 9:16 frame, centred on a 山 of the patch, that is filled best,
+ * at the smallest size that still holds a few dozen whole characters.
+ */
+function heroFrame(glyphs: readonly Glyph[], spot: HeroSpot): Landmarks['hero'] {
+  const near = glyphs.filter(
+    (g) => g.paint === Paint.Ink && g.anim === Anim.Static && Math.abs(g.x - spot.x) < 0.05 && Math.abs(g.y - spot.y) < 0.06,
+  );
+  const centres = near.filter(
+    (g) => g.char === mountainRow[0] && g.size > PATCH_SIZE * 0.8 && Math.hypot(g.x - spot.x, g.y - spot.y) < PATCH_R * 0.3,
+  );
+  const sizes = [5.5, 6, 6.5, 7, 7.5, 8].map((k) => k * PATCH_SIZE);
+  const widest = sizes[sizes.length - 1];
+  let pick = { g: centres[0] ?? near[0], frame: widest, fill: -1 };
+  let most = { g: pick.g, count: -1 };
+  for (const frame of sizes) {
+    const hw = frame / 2;
+    const hh = (frame * 16) / 9 / 2;
+    for (const c of centres) {
+      let count = 0;
+      let ink = 0;
+      for (const g of near) {
+        const m = g.size * 0.42;
+        if (Math.abs(g.x - c.x) > hw - m || Math.abs(g.y - c.y) > hh - m) continue;
+        count++;
+        ink += g.size * g.size;
+      }
+      const fill = ink / (4 * hw * hh);
+      if (count >= 48 && fill > pick.fill) pick = { g: c, frame, fill };
+      if (frame === widest && count > most.count) most = { g: c, count };
+    }
+    if (pick.fill > 0) break;
+  }
+  const g = pick.fill > 0 ? pick.g : most.g;
+  return { x: g.x, y: g.y, size: g.size, frame: pick.frame };
 }
 
 /**
@@ -528,7 +705,7 @@ function vegetate(p: Painter, r: Rng, h: Hill, o: { rim: number; top: number; sc
   const vn = p.noise;
   const outer = m.layers[0];
   const reso = outer.length - 1;
-  const ok = (x: number, y: number) => Math.hypot(x - o.avoid[0], y - o.avoid[1]) > 0.03 && h.keep(x, y) > 0.35;
+  const ok = (x: number, y: number) => Math.hypot(x - o.avoid[0], y - o.avoid[1]) > PATCH_R + 0.014 && h.keep(x, y) > 0.35;
   for (let j = 0; j <= reso; j++) {
     const [x, y] = outer[j];
     const ns = vn.noise((j * 0.1 * 50) / reso, o.salt);
@@ -589,17 +766,11 @@ function paintFar(p: Painter, r: Rng, h: Hill, size: number, tone0: number, salt
   );
 }
 
-function paint(p: Painter, L: Layout, rng: (label: string) => Rng, fallBottom: number): void {
-  const hero = L.hero;
-  const heroP: P = [hero.x, hero.y];
+function paint(p: Painter, L: Layout, rng: (label: string) => Rng, fallBottom: number, spot: HeroSpot): void {
+  const heroP: P = [spot.x, spot.y];
 
-  // The landing 山 claims its space first, in both placers, so nothing crowds it.
-  {
-    const r = rng('hero');
-    p.solid.add(hero.x, hero.y, hero.size * 0.72);
-    p.air.add(hero.x, hero.y, hero.size * 0.72);
-    p.add({ x: hero.x, y: hero.y, size: hero.size, char: '山', element: 'mountain', part: 'main-peak', tone: 0.9, depth: D.summit, blur: 0.1 }, r, 0);
-  }
+  // The patch the zoom lands on claims its space first, so nothing else crowds into it.
+  paintHeroPatch(p, rng('hero'), spot, L.summit.form);
   placeInscription(p, rng('inscription'));
 
   // Then nearest first, so the foreground claims its space before anything behind it.
@@ -730,6 +901,7 @@ function paint(p: Painter, L: Layout, rng: (label: string) => Rng, fallBottom: n
       tex: { n: 50, len: 0.26, size: 0.0026, tone: [0.6, 1] },
       shade: { share: 0.35, amount: 0.05, radius: 0.006 },
       moss: 22,
+      spare: (x, y) => Math.hypot(x - spot.x, y - spot.y) < PATCH_R * 1.3,
       blur: 0.1,
     });
   }

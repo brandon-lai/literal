@@ -65,6 +65,8 @@ export interface Stroke {
   ignoreCover?: boolean;
   /** Ink by default; paper lifts the ink it crosses, as mist veils a mountain's foot. */
   paint?: Paint;
+  /** A further test of a spot, beyond the placer's spacing. */
+  fits?: (x: number, y: number, size: number) => boolean;
 }
 
 /*
@@ -88,8 +90,19 @@ export class Painter {
    * ragged rather than a fade. Below 0, each glyph draws its own.
    */
   private cut = -1;
+  /** Discs already painted in full, which no later character enters. */
+  private held: { x: number; y: number; r: number }[] = [];
 
   constructor(readonly world: World, readonly noise: ValueNoise) {}
+
+  hold(x: number, y: number, r: number): void {
+    this.held.push({ x, y, r });
+  }
+
+  private isHeld(x: number, y: number): boolean {
+    for (const h of this.held) if ((x - h.x) ** 2 + (y - h.y) ** 2 < h.r * h.r) return true;
+    return false;
+  }
 
   add(g: GlyphInit, rng: Rng, jitterDeg = 4): Glyph {
     const glyph: Glyph = {
@@ -116,8 +129,10 @@ export class Painter {
       tone *= smoothstep(c, c + 0.12, k) * (0.6 + 0.4 * k);
     }
     if (tone < 0.025) return false;
+    if (this.held.length && this.isHeld(x, y)) return false;
     if (s.owner !== undefined && this.world.ownerAt(x, y) !== s.owner) return false;
     if (!s.ignoreCover && this.world.hidden(x, y, 0.3 * size, s.depth)) return false;
+    if (s.fits && !s.fits(x, y, size)) return false;
     if (!(s.air ? this.air : this.solid).tryAdd(x, y, 0.36 * size * (s.pack ?? 1))) return false;
     const m = s.motion?.(rng, x, y);
     const jitter = ((rng.next() * 2 - 1) * (s.jitter ?? 4) * Math.PI) / 180;
@@ -243,6 +258,7 @@ export class Painter {
       let tone = toneAt(x, y, dn);
       if (s.keep) tone *= s.keep(x, y);
       if (tone < 0.025) continue;
+      if (this.held.length && this.isHeld(x, y)) continue;
       if (s.owner !== undefined && this.world.ownerAt(x, y) !== s.owner) continue;
       if (!s.ignoreCover && this.world.hidden(x, y, 0.3 * size, s.depth)) continue;
       placer.add(x, y, r);

@@ -325,6 +325,8 @@ export interface MountStyle {
   blur?: number;
   /** How many moss dots (苔點) along the ridges and at the feet of the texture. */
   moss?: number;
+  /** Where no moss goes. */
+  spare?: (x: number, y: number) => boolean;
 }
 
 /** Paint a mountain in characters: outline, feet, texture strokes and their shading. */
@@ -391,6 +393,7 @@ function mossDots(p: Painter, rng: Rng, m: Mount, form: Form, st: MountStyle, fe
     size: st.line.size, tone: 1, owner: form.id, pack: 0.4, jitter: 30,
   };
   const dot = (x: number, y: number) => {
+    if (st.spare?.(x, y)) return;
     const sz = st.line.size * rng.range(0.8, 1.05);
     const k = 2 + rng.int(3);
     for (let q = 0; q < k; q++) {

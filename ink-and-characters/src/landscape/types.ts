@@ -41,7 +41,12 @@ export interface Glyph {
 }
 
 export interface Landmarks {
-  hero: { x: number; y: number; size: number };
+  /**
+   * Where the reel's zoom lands: the centre of a dense patch of 山 on the main peak's
+   * shaded flank, the em size of its characters, and `frame`, the width of painting the
+   * held view shows along its shorter side.
+   */
+  hero: { x: number; y: number; size: number; frame: number };
   waterfall: { x0: number; y0: number; x1: number; y1: number };
   /** The fall's centre line, sampled evenly from y0 to y1, so streaming glyphs can follow it. */
   fallPath: { y0: number; y1: number; xs: number[] };

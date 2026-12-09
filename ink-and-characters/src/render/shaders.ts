@@ -253,11 +253,14 @@ void main() {
 /*
  * Xuan paper. Real structure: a felt of long bast fibres laid wet in every direction,
  * flocculated into faint clouds, with a fine tooth on the surface. Model: zero-mean
- * value-noise octaves for the formation and the tooth, plus two scales of straight
- * fibre segments scattered per cell. Every feature lives on the painting, not the
- * screen, and fades by its size in pixels: fibres keep a half-width of at least
- * 0.55 px and lose contrast in proportion below that, octaves vanish below 2 px.
- * Because every term has zero mean, the paper's tone is the same at every zoom.
+ * value-noise octaves for the formation and the tooth, plus four scales of slightly
+ * bent fibres, tapering to nothing at both ends, scattered per cell. Every feature
+ * lives on the painting, not the screen, and fades by its size in pixels: fibres keep a
+ * half-width of at least 0.55 px and lose contrast in proportion below that, and fade
+ * out again once they are more than a couple of pixels wide, when the next finer scale
+ * has taken over, so up close the paper is hairlines, never sticks. Octaves vanish
+ * below 2 px. Because every term has zero mean, the paper's tone is the same at every
+ * zoom.
  */
 export const PAPER_FS = /* glsl */ `#version 300 es
 precision highp float;
@@ -280,9 +283,9 @@ float octave(vec2 w, float wavelength, float amp, uint salt) {
 
 float fibres(vec2 w, float cell, float halfWidth, float amp, uint salt) {
   float cellPx = cell * uScale;
-  float vis = smoothstep(2.5, 7.0, cellPx);
-  if (vis <= 0.0) return 0.0;
   float hwPx = halfWidth * uScale;
+  float vis = smoothstep(2.5, 7.0, cellPx) * (1.0 - smoothstep(1.1, 2.4, hwPx));
+  if (vis <= 0.0) return 0.0;
   float contrast = amp * vis * min(1.0, hwPx / 0.55);
   float hw = max(hwPx, 0.55);
   vec2 g = w / cell;
@@ -297,11 +300,16 @@ float fibres(vec2 w, float cell, float halfWidth, float amp, uint salt) {
         float ang = hash2(k, s + 2u) * 3.14159265;
         float len = 0.45 + 0.5 * hash2(k, s + 3u);
         float sign = hash2(k, s + 4u) < 0.5 ? -1.0 : 1.0;
+        float bend = (hash2(k, s + 5u) - 0.5) * 0.5;
         vec2 dir = vec2(cos(ang), sin(ang));
         vec2 d = g - o;
-        float t = clamp(dot(d, dir), -len, len);
-        float dist = length(d - dir * t) * cellPx;
-        sum += sign * (1.0 - smoothstep(hw - 0.5, hw + 0.5, dist));
+        float u = dot(d, dir);
+        float t = clamp(u, -len, len);
+        float q = dir.x * d.y - dir.y * d.x - bend * (t * t - len * len) / len;
+        float dist = length(vec2(u - t, q)) * cellPx;
+        // The fibre thins out toward both ends.
+        float tip = 1.0 - pow(abs(t) / len, 3.0);
+        sum += sign * tip * (1.0 - smoothstep(hw - 0.5, hw + 0.5, dist));
       }
     }
   }
@@ -328,7 +336,9 @@ void main() {
   v += octave(w, 0.0006, 0.010, 6u);
   v += octave(w, 0.00022, 0.008, 7u);
   v += fibres(w, 0.0042, 0.00007, 0.03, 20u);
-  v += fibres(w, 0.0012, 0.000022, 0.025, 40u);
+  v += fibres(w, 0.0012, 0.000022, 0.026, 40u);
+  v += fibres(w, 0.00038, 0.0000075, 0.024, 60u);
+  v += fibres(w, 0.00012, 0.0000026, 0.02, 80u);
   outColor = vec4(uPaper * (1.0 + v), 1.0);
 }
 `;
