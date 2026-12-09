@@ -231,7 +231,7 @@ function landmarks(L: Layout, fallBottom: number, hero: Landmarks['hero']): Land
       xs: Array.from({ length: FALL_SAMPLES }, (_, i) => f.x(f.y0 + ((fallBottom - f.y0) * i) / (FALL_SAMPLES - 1))),
     },
     riverHead: { x: L.river.centre[0][0], y: L.river.centre[0][1] - 0.012 },
-    boat: { x: L.boatAt[0], y: L.boatAt[1] },
+    boat: { x: L.boat.centre[0], y: L.boat.centre[1] },
     seal: L.seal,
   };
 }
@@ -370,11 +370,11 @@ function layout(world: World, vn: ValueNoise, r: Rng): Layout {
 
   // A pavilion on the ledge's level top, a small house beside it.
   const pv = ledgeM.flat.length >= 2 ? ledgeM.flat[Math.floor(ledgeM.flat.length / 2)] : highest(ledgeM.layers[0]);
-  const pavilion = building(pv[0], pv[1] + 0.002, 0.034, 'pavilion', D.ledge + 0.006);
+  const pavilion = building(pv[0], pv[1] + 0.002, 0.05, 'pavilion', D.ledge + 0.006);
   world.add('pavilion', D.ledge + 0.006, pavilion.poly, null);
-  const hx = pv[0] + (r.chance(0.5) ? 1 : -1) * r.range(0.04, 0.05);
+  const hx = pv[0] + (r.chance(0.5) ? 1 : -1) * r.range(0.052, 0.062);
   const hy = ridgeAt(ledgeM.layers[0], hx);
-  const house = building(hx, (hy === hy ? hy : pv[1]) + 0.002, 0.02, 'house', D.ledge + 0.005);
+  const house = building(hx, (hy === hy ? hy : pv[1]) + 0.002, 0.028, 'house', D.ledge + 0.005);
   world.add('house', D.ledge + 0.005, house.poly, null);
 
   // The river zig-zags toward the viewer, widening as it comes.
@@ -397,7 +397,7 @@ function layout(world: World, vn: ValueNoise, r: Rng): Layout {
   // A fishing boat on a calm, wide stretch.
   const bi = Math.round(r.range(0.42, 0.5) * (rv.centre.length - 1));
   const boatAt: P = [rv.centre[bi][0] + r.range(-0.02, 0.02), rv.centre[bi][1] + r.range(-0.004, 0.006)];
-  const bt = makeBoat(r, boatAt[0], boatAt[1], 0.046, r.chance(0.5) ? 1 : -1);
+  const bt = makeBoat(r, boatAt[0], boatAt[1], 0.092, r.chance(0.5) ? 1 : -1);
   world.add('boat', D.boat, bt.hull, null);
   world.add('fisherman', D.boat, bt.man, null);
 
@@ -415,7 +415,7 @@ function layout(world: World, vn: ValueNoise, r: Rng): Layout {
     [-1, r.range(1.5, 1.53), r.range(0.08, 0.095)],
     [1, r.range(1.6, 1.63), r.range(0.075, 0.09)],
   ];
-  const [bx, by] = boatAt;
+  const by = boatAt[1];
   proms.forEach(([side, base, hei], j) => {
     const yb = base - hei * 0.3;
     const c = riverAt(rv, yb);
@@ -423,7 +423,7 @@ function layout(world: World, vn: ValueNoise, r: Rng): Layout {
     const edge = span ? (side < 0 ? span[0] : span[1]) : c - side * 0.06;
     let tip = edge - side * r.range(0.005, 0.025);
     // Leave open water around the boat.
-    if (by > base - hei - 0.03 && by < base + 0.05) tip = side < 0 ? Math.min(tip, bx - 0.07) : Math.max(tip, bx + 0.07);
+    if (by > base - hei - 0.03 && by < base + 0.05) tip = side < 0 ? Math.min(tip, bt.box.x0 - 0.035) : Math.max(tip, bt.box.x1 + 0.035);
     const far = side < 0 ? r.range(-0.6, -0.45) : r.range(1.45, 1.6);
     const cx = (tip + far) / 2;
     const wid = Math.abs(far - tip);
@@ -825,11 +825,11 @@ function paint(p: Painter, L: Layout, rng: (label: string) => Rng, fallBottom: n
   {
     const r = rng('shore-near');
     for (const s of L.shores) {
-      paintShore(p, r, { x0: s.x0, x1: s.x1, y: s.y, depth: s.depth, size: 0.0024 * s.scale, n: 4 + r.int(3), tone: 0.5 });
+      paintShore(p, r, { x0: s.x0, x1: s.x1, y: s.y, depth: s.depth, size: 0.0024 * s.scale, n: 4 + r.int(3), tone: 0.5, clear: L.boat.box });
     }
   }
   L.boat.draw(p, rng('boat'));
-  paintRiver(p, rng('river'), L.river, L.riverForm.id, D.river, L.boatAt);
+  paintRiver(p, rng('river'), L.river, L.riverForm.id, D.river, L.boatAt, L.boat.box);
 
   // The middle distance: buildings, groves, then the banks.
   {
@@ -841,7 +841,7 @@ function paint(p: Painter, L: Layout, rng: (label: string) => Rng, fallBottom: n
     groves(p, r, L.ledge, { n: 2, hei: [0.03, 0.04], size: 0.0026, tone: 0.85, salt: 3.1 });
     for (const h of [L.ledge, L.island, ...L.banks]) {
       const b = bounds(h.m.layers[0]);
-      paintShore(p, r, { x0: b.x0 - 0.03, x1: b.x1 + 0.04, y: h.m.base + 0.001, depth: h.depth + 0.001, size: 0.0022, n: 3 + r.int(3), tone: 0.45 });
+      paintShore(p, r, { x0: b.x0 - 0.03, x1: b.x1 + 0.04, y: h.m.base + 0.001, depth: h.depth + 0.001, size: 0.0022, n: 3 + r.int(3), tone: 0.45, clear: L.boat.box });
       paintMount(p, r, h.m, h.form, {
         element: 'cliff', part: 'bank', depth: h.depth, chars: chooser('cliff', 0.55), keep: h.keep,
         line: { size: 0.0027, tone: 0.9, width: 0.0048 },

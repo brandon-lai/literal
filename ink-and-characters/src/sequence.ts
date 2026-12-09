@@ -30,7 +30,7 @@ const T = {
 
 /** Short side of the frame, in world units, while following the falls and at the boat. */
 const FALLS_SHORT = 0.085;
-const BOAT_SHORT = 0.06;
+const BOAT_SHORT = 0.125;
 
 export interface SealState {
   alpha: number;
@@ -70,7 +70,7 @@ export function buildSequence(lm: Landmarks, short: number): Sequence {
   const lip: Cam = { x: fallX(fp, lipY), y: lipY, w: w(FALLS_SHORT) };
   const midY = fp.y0 + (fp.y1 - fp.y0) * 0.55;
   const footY = fp.y1 - 0.02;
-  const boat: Cam = { x: lm.boat.x, y: lm.boat.y - 0.004, w: w(BOAT_SHORT) };
+  const boat: Cam = { x: lm.boat.x, y: lm.boat.y, w: w(BOAT_SHORT) };
   const down = spline([
     lip,
     { x: fallX(fp, midY), y: midY, w: w(FALLS_SHORT) },

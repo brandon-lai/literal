@@ -1,5 +1,5 @@
 import type { Painter, Stroke } from './brush';
-import type { P } from './geom';
+import { bounds, inside, type P } from './geom';
 import { clamp } from './noise';
 import type { Rng } from './rng';
 import { chooser } from './rows';
@@ -89,71 +89,101 @@ export function building(x: number, y: number, w: number, kind: 'pavilion' | 'ho
 export interface Boat {
   hull: P[];
   man: P[];
+  /** Everything the boat and its fisherman cover, rod included, for the water to keep clear. */
+  box: { x0: number; y0: number; x1: number; y1: number };
+  /** The middle of the hull and the fisherman, where a camera framing them looks. */
+  centre: P;
   draw: (p: Painter, rng: Rng) => void;
 }
 
 /**
- * A fishing boat, after boat01: a crescent hull whose tips ride up out of the water,
- * with the fisherman standing near the stern under a conical hat, his rod out over the
- * water. Every glyph of it rocks together (Bob, one shared phase).
+ * A fishing boat, after boat01: a dark crescent hull whose ends ride up out of the water,
+ * and the fisherman standing near the stern in a conical hat and a straw cape, his rod
+ * out past the stern over the water. The hull and the figure are solid masses of 舟 and
+ * 人, so at full view they read as one dark shape. Every glyph of it rocks together
+ * (Bob, one shared phase).
  */
 export function boat(rng: Rng, x: number, y: number, len: number, dir: 1 | -1): Boat {
   const k = len / 0.05;
-  const top = 0.0032 * k;
-  const bot = 0.0088 * k;
+  const top = 0.0026 * k;
+  const bot = 0.0092 * k;
   const y0 = y - 0.006 * k;
-  const N = 24;
+  const N = 28;
   const deck: P[] = [];
   const keel: P[] = [];
-  const mid: P[] = [];
+  const at = (u: number): P => [x + (u - 0.5) * len * dir, y0 + top * Math.sqrt(Math.sin(Math.PI * u))];
   for (let i = 0; i <= N; i++) {
     const u = i / N;
     const s = Math.sqrt(Math.sin(Math.PI * u));
     const hx = x + (u - 0.5) * len * dir;
     deck.push([hx, y0 + top * s]);
-    keel.push([hx, y0 + bot * s]);
-    mid.push([hx, y0 + ((top + bot) / 2) * s]);
+    keel.push([hx, y0 + bot * Math.pow(Math.sin(Math.PI * u), 0.7)]);
   }
   const hull: P[] = [...deck, ...[...keel].reverse()];
-  const mu = 0.27;
-  const mx = x + (mu - 0.5) * len * dir;
-  const feet = y0 + top * Math.sqrt(Math.sin(Math.PI * mu));
-  const hm = 0.0165 * k;
-  const man: P[] = [
-    [mx - 0.0042 * k, feet - hm], [mx + 0.0042 * k, feet - hm], [mx + 0.0042 * k, feet], [mx - 0.0042 * k, feet],
+
+  // The fisherman, in k units above his feet: legs, a straw cape wider at the hem, the
+  // head, and a broad, shallow hat whose brim overhangs his shoulders.
+  const [mx, feet] = at(0.26);
+  const lean = -0.001 * k * dir;
+  const hem = feet - 0.003 * k;
+  const shoulder = feet - 0.0115 * k;
+  const head = feet - 0.0127 * k;
+  const brim = feet - 0.0137 * k;
+  const apex = feet - 0.0168 * k;
+  const cape: P[] = [
+    [mx - 0.0047 * k, hem], [mx + 0.0047 * k, hem],
+    [mx + 0.0034 * k + lean * 0.6, feet - 0.0085 * k],
+    [mx + 0.0022 * k + lean, shoulder], [mx - 0.0022 * k + lean, shoulder],
+    [mx - 0.0034 * k + lean * 0.6, feet - 0.0085 * k],
   ];
-  const bob: [number, number, number, number] = [0.0005, 0.55, rng.range(0, Math.PI * 2), 0.025];
+  const hatC = mx + lean * 1.3;
+  const hatW = 0.0062 * k;
+  const hat: P[] = [[hatC - hatW, brim], [hatC + hatW, brim], [hatC + hatW * 0.25, apex], [hatC - hatW * 0.25, apex]];
+  const man: P[] = [
+    [mx - hatW, apex], [mx + hatW, apex], [mx + hatW, feet], [mx - hatW, feet],
+  ];
+  // The rod leaves his hands and runs out past the stern; the line drops to the water.
+  const hand: P = [mx - 0.003 * k * dir, feet - 0.0095 * k];
+  const tip: P = [mx - 0.03 * k * dir, feet - 0.022 * k];
+  const ends = [deck[0][0], deck[N][0], tip[0], hatC - hatW, hatC + hatW];
+  const box = {
+    x0: Math.min(...ends), x1: Math.max(...ends),
+    y0: Math.min(apex, tip[1]), y1: y0 + bot,
+  };
+  // The hull and the figure, centred; the rod may run out of a close frame.
+  const centre: P = [x, (apex + box.y1) / 2];
+
+  const bob: [number, number, number, number] = [0.0005 * Math.min(k, 1.4), 0.55, rng.range(0, Math.PI * 2), 0.025];
   const draw = (p: Painter, r: Rng) => {
     const motion = () => ({ anim: Anim.Bob, p: bob });
-    const z = 0.0024 * k;
+    const z = 0.0022 * k;
     const hullS: Stroke = {
-      element: 'boat', part: 'boat', depth: 0.75, size: z, tone: 0.92, chars: () => '舟', motion,
-      noi: 0.15, pressMin: 0.7, ignoreCover: true,
+      element: 'boat', part: 'boat', depth: 0.75, size: z, tone: 1, chars: () => '舟', motion,
+      noi: 0.1, pressMin: 0.75, ignoreCover: true, jitter: 3,
     };
-    p.stroke(mid, { ...hullS, width: (bot - top) * 1.05, taper: (t) => Math.sqrt(Math.max(0, Math.sin(Math.PI * t))) }, r);
-    p.stroke(deck, { ...hullS, tone: 0.8, size: z * 0.85, taper: (t) => 0.5 + 0.5 * Math.sin(Math.PI * t) }, r);
-    const man: Stroke = {
-      element: 'fisherman', part: 'fisherman', depth: 0.76, size: 0.0017 * k, tone: 0.9, chars: () => '人', motion,
-      noi: 0.1, pressMin: 0.9, taper: flat, ignoreCover: true,
+    // A crisp gunwale and keel first, then the body of the hull packed solid between them.
+    p.stroke(deck, { ...hullS, size: z * 1.05, pack: 0.8, taper: (t) => 0.75 + 0.25 * Math.sin(Math.PI * t) }, r);
+    p.stroke(keel.slice(2, -2), { ...hullS, pack: 0.7, taper: (t) => 0.6 + 0.4 * Math.sin(Math.PI * t) }, r);
+    const hb = bounds(hull);
+    p.scatter(hb, { ...hullS, size: z * 0.92 }, r, (px, py) => (inside(hull, px, py) ? 1.4 : 0), 4, () => r.range(0.86, 1));
+
+    const s = 0.0016 * k;
+    const manS: Stroke = {
+      element: 'fisherman', part: 'fisherman', depth: 0.76, size: s, tone: 1, chars: () => '人', motion,
+      noi: 0.1, pressMin: 0.9, taper: flat, ignoreCover: true, jitter: 3,
     };
-    const s = 0.0017 * k;
-    const hip = feet - 0.0058 * k;
-    const neck = feet - 0.0118 * k;
-    p.stroke([[mx - 0.0016 * k, feet], [mx, hip]], man, r);
-    p.stroke([[mx + 0.0016 * k, feet], [mx, hip]], man, r);
-    p.stroke([[mx, hip], [mx + 0.0006 * k * dir, neck]], { ...man, width: 0.0034 * k, tone: 0.95 }, r);
-    p.put(man, r, mx + 0.0006 * k * dir, neck - s * 0.7, s, 0.9);
-    // Conical hat: a brim and a peak.
-    p.stroke([[mx - 0.0042 * k, neck - s * 1.25], [mx + 0.0042 * k, neck - s * 1.25]], { ...man, size: s * 0.9 }, r);
-    p.put(man, r, mx, neck - s * 2.0, s * 0.9, 0.9);
-    // The rod, out over the water, and its line.
-    const hand: P = [mx + 0.0022 * k * dir, hip - 0.0035 * k];
-    const tip: P = [mx + 0.03 * k * dir, hip - 0.016 * k];
-    const rod: Stroke = { ...man, chars: chooser('fisherman', 0), size: 0.0014 * k, tone: 0.8, spacing: 0.9 };
-    p.stroke([hand, tip], rod, r);
-    p.stroke([tip, [tip[0] + 0.001 * k * dir, y + 0.002 * k]], { ...rod, tone: 0.35, spacing: 1.6 }, r);
+    // Legs, then the cape and the hat filled solid and nearly black, the head between.
+    p.stroke([[mx - 0.0015 * k, feet], [mx - 0.001 * k, hem]], { ...manS, pack: 0.7 }, r);
+    p.stroke([[mx + 0.0015 * k, feet], [mx + 0.001 * k, hem]], { ...manS, pack: 0.7 }, r);
+    p.stroke([[hatC - hatW, brim], [hatC + hatW, brim]], { ...manS, pack: 0.7 }, r);
+    p.scatter(bounds(hat), manS, r, (px, py) => (inside(hat, px, py) ? 1.4 : 0), 6, () => 1);
+    p.put({ ...manS, pack: 0.5 }, r, mx + lean * 1.1, head, s * 0.95, 1);
+    p.scatter(bounds(cape), manS, r, (px, py) => (inside(cape, px, py) ? 1.4 : 0), 6, () => r.range(0.9, 1));
+    const rod: Stroke = { ...manS, chars: chooser('fisherman', 0.5), size: s * 0.85, tone: 1, spacing: 0.7 };
+    p.stroke([hand, tip], { ...rod, width: s * 1.3, pack: 0.75, taper: (t) => 1 - 0.75 * t }, r);
+    p.stroke([tip, [tip[0] - 0.0012 * k * dir, y + 0.0015 * k]], { ...rod, chars: () => '人', size: s * 0.7, tone: 0.4, spacing: 1.5 }, r);
   };
-  return { hull, man, draw };
+  return { hull, man, box, centre, draw };
 }
 
 /* ------------------------------------------------------------- moon, birds */

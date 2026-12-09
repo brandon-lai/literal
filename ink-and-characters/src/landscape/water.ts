@@ -1,5 +1,5 @@
 import type { Painter, Stroke } from './brush';
-import type { P } from './geom';
+import type { Box, P } from './geom';
 import { clamp, smoothstep } from './noise';
 import { Placer } from './placer';
 import type { Rng } from './rng';
@@ -130,9 +130,12 @@ function ripple(x0: number, x1: number, y: number, amp: number, rng: Rng): P[] {
  * Water lines, after water(): bundles of long level strokes, a few close together,
  * thickest near the banks and around the boat, with open water between.
  */
-export function paintRiver(p: Painter, rng: Rng, r: River, owner: number, depth: number, boat: P): void {
+export function paintRiver(p: Painter, rng: Rng, r: River, owner: number, depth: number, boat: P, clear: Box): void {
   // A few long lines in loose bundles, gathered under the banks and around the boat; the
-  // open water between them is bare paper, as the reference leaves it.
+  // open water between them is bare paper, as the reference leaves it. No line crosses
+  // the boat or its fisherman, so they stand on clear water as one dark shape.
+  const blocked = (x0: number, x1: number, y: number) =>
+    y > clear.y0 - 0.008 && y < clear.y1 + 0.005 && x1 > clear.x0 - 0.02 && x0 < clear.x1 + 0.02;
   const seeds = new Placer(0.045);
   const move = waterMotion(0.55);
   for (let k = 0; k < 1400; k++) {
@@ -152,7 +155,12 @@ export function paintRiver(p: Painter, rng: Rng, r: River, owner: number, depth:
       // Each line a little shorter than the one above and set off from it, as a bundle.
       const lk = rng.range(0.05, 0.12) * (0.7 + 0.6 * q.s) * (1 - 0.15 * j) * (1 - 0.65 * nearBoat);
       const lx = x + rng.range(-1, 1) * lk * 0.3;
-      const path = ripple(lx - lk, lx + lk, ly, size * rng.range(1, 1.8), rng);
+      const amp = size * rng.range(1, 1.8);
+      if (blocked(lx - lk, lx + lk, ly - amp) || blocked(lx - lk, lx + lk, ly + amp)) {
+        ly += rng.range(0.003, 0.0058) * (0.8 + 0.5 * q.s);
+        continue;
+      }
+      const path = ripple(lx - lk, lx + lk, ly, amp, rng);
       // One unbroken line that swells and thins in long waves and lifts off at both ends;
       // the first of a bundle is sometimes a heavier one.
       const s: Stroke = {
@@ -165,6 +173,20 @@ export function paintRiver(p: Painter, rng: Rng, r: River, owner: number, depth:
       ly += rng.range(0.003, 0.0058) * (0.8 + 0.5 * q.s);
     }
   }
+  // Two or three short, faint ripples a little under the hull seat the boat on the water.
+  const q = r.dist(boat[0], clear.y1);
+  const size = 0.0017 + 0.0009 * q.s;
+  let ry = clear.y1 + 0.01;
+  for (let j = 0, n = 2 + rng.int(2); j < n; j++) {
+    const lk = (clear.x1 - clear.x0) * rng.range(0.2, 0.32) * (1 - 0.18 * j);
+    const lx = boat[0] + rng.range(-0.3, 0.3) * lk;
+    p.stroke(ripple(lx - lk, lx + lk, ry, size * rng.range(1, 1.5), rng), {
+      element: 'river', part: 'river', depth, size, tone: rng.range(0.3, 0.42), chars: () => '江',
+      owner, follow: 1, jitter: 3, noi: 0.6, wave: 40, pressMin: 0.5, motion: move, pack: 0.7,
+      taper: (t) => Math.min(1, 5 * t, 3 * (1 - t)),
+    }, rng);
+    ry += rng.range(0.004, 0.0065);
+  }
 }
 
 /**
@@ -173,15 +195,29 @@ export function paintRiver(p: Painter, rng: Rng, r: River, owner: number, depth:
  */
 export function paintShore(
   p: Painter, rng: Rng,
-  o: { x0: number; x1: number; y: number; depth: number; size: number; n: number; tone: number },
+  o: { x0: number; x1: number; y: number; depth: number; size: number; n: number; tone: number; clear?: Box },
 ): void {
   const move = waterMotion(0.45);
   const span = o.x1 - o.x0;
+  const c = o.clear;
   let yk = o.y;
   for (let i = 0; i < o.n; i++) {
-    const cx = o.x0 + span * rng.range(0.2, 0.8);
-    const half = span * rng.range(0.15, 0.38) * (1 - 0.08 * i);
-    const path = ripple(cx - half, cx + half, yk, o.size * rng.range(0.8, 1.5), rng);
+    let cx = o.x0 + span * rng.range(0.2, 0.8);
+    let half = span * rng.range(0.15, 0.38) * (1 - 0.08 * i);
+    const amp = o.size * rng.range(0.8, 1.5);
+    // Stop short of the boat, so it stands on clear water.
+    if (c && yk + amp > c.y0 - 0.008 && yk - amp < c.y1 + 0.005 && cx + half > c.x0 - 0.02 && cx - half < c.x1 + 0.02) {
+      const left = cx < (c.x0 + c.x1) / 2;
+      const a = left ? cx - half : c.x1 + 0.02;
+      const b = left ? c.x0 - 0.02 : cx + half;
+      cx = (a + b) / 2;
+      half = (b - a) / 2;
+    }
+    if (half < 0.012) {
+      yk += rng.range(0.0025, 0.0055);
+      continue;
+    }
+    const path = ripple(cx - half, cx + half, yk, amp, rng);
     p.stroke(path, {
       element: 'river', part: 'river', depth: o.depth, size: o.size, tone: o.tone * rng.range(0.7, 1.1), chars: () => '江',
       follow: 1, jitter: 3, noi: 0.6, wave: 30, pressMin: 0.55, motion: move, pack: 0.7,
