@@ -306,8 +306,12 @@ function layout(world: World, vn: ValueNoise, r: Rng): Layout {
   world.reserve(D.fall, (x, y) => {
     if (y < fallTop - 0.012 || y > 0.92) return 1;
     const h = fallHalf(y);
-    const k = smoothstep(fallTop - 0.012, fallTop + 0.004, y);
-    return 1 - k * (1 - smoothstep(h * 0.95, h * 1.3 + 0.0012, Math.abs(x - fallX(y))));
+    const dx = Math.abs(x - fallX(y));
+    // The water comes over a rounded lip: its top is a low dome, narrowed into the notch.
+    const top = fallTop + 0.008 * Math.min(1, dx / (h * 1.3 + 0.0012)) ** 2;
+    const k = smoothstep(top - 0.002, top + 0.006, y);
+    const n = 0.55 + 0.45 * smoothstep(fallTop, fallTop + 0.012, y);
+    return 1 - k * (1 - smoothstep(h * n * 0.95, h * n * 1.3 + 0.0012, dx));
   });
 
   // Shoulders gather round the peak: one on each side, two stacked on one side with the
@@ -470,8 +474,10 @@ function layout(world: World, vn: ValueNoise, r: Rng): Layout {
     const span = waterSpan(rv.poly, yb, c);
     const edge = span ? (side < 0 ? span[0] : span[1]) : c - side * 0.06;
     let tip = edge - side * r.range(0.005, 0.025);
-    // Leave open water around the boat.
-    if (by > base - hei - 0.03 && by < base + 0.05) tip = side < 0 ? Math.min(tip, bt.box.x0 - 0.035) : Math.max(tip, bt.box.x1 + 0.035);
+    // Leave open water around the boat, and behind the fisherman, his hat and his rod: a
+    // bank whose foot, spur or shore lines would reach that high stands clear to the side.
+    const near = by > base - hei - 0.03 && base + 0.05 > bt.box.y0 - 0.03;
+    if (near) tip = side < 0 ? Math.min(tip, bt.box.x0 - 0.04) : Math.max(tip, bt.box.x1 + 0.04);
     const far = side < 0 ? r.range(-0.6, -0.45) : r.range(1.45, 1.6);
     const cx = (tip + far) / 2;
     const wid = Math.abs(far - tip);

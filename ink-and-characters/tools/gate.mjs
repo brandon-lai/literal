@@ -18,7 +18,7 @@
 //            is 1080x1920 and the CSS box is 1080/dpr by 1920/dpr every time
 //   frames   1080x1920 captures at the PRD's beats
 //   zoom     a capture at maximum zoom in every part of the picture
-//   tone     the same patch of painting holds its tone from full view to 64x, on
+//   tone     the same patch of painting holds its tone from full view to 256x, on
 //            the reel's 1080x1920 buffer and in a small window at pixel ratio 1
 //   grid     the same spot at three zoom levels
 //   seeds    the full view on a 390 px phone, then three new paintings made by
@@ -53,7 +53,8 @@ const GPU_FLAGS =
     : ['--enable-gpu', '--ignore-gpu-blocklist'];
 const W = 1;
 const H = 16 / 9;
-const MAX_ZOOM = 64;
+/** The camera's deepest zoom, MAX_ZOOM in src/camera.ts. */
+const MAX_ZOOM = 256;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const url = (query = '') => new URL(query, BASE).href;
 
@@ -539,7 +540,7 @@ async function zoom() {
       index.push({ part, char: g.char, glyphs: g.count, emPx: Math.round(g.size * pxPerWorld * 2), file });
     }
     const cam = await b.eval('__ink.cam()');
-    check('zoom: the camera reaches 64x', Math.abs(cam.w - 1 / MAX_ZOOM) < 1e-9, `w ${cam.w}`);
+    check(`zoom: the camera reaches ${MAX_ZOOM}x`, Math.abs(cam.w - 1 / MAX_ZOOM) < 1e-9, `w ${cam.w}`);
     writeFileSync(join(OUT, 'zoom', 'index.json'), JSON.stringify(index, null, 2));
     check('zoom: captured every part at maximum zoom', index.length >= 21, index.map((i) => `${i.part} ${i.char} ${i.emPx}px`).join('; '));
   } finally {
@@ -548,12 +549,12 @@ async function zoom() {
 }
 
 // Time is frozen, so only the rendering changes as the camera steps in by 2^(1/4) from 1x to
-// 64x about each part's centre. At every step, read the mean ink of fixed squares of the
-// painting around that centre (0.25, 0.05 and 0.01 of its width), wherever the square is at
+// 256x about each part's centre. At every step, read the mean ink of fixed squares of the
+// painting around that centre (0.25, 0.05, 0.01 and 0.002 of its width), wherever the square is at
 // least 48 px across and wholly in frame, straight from the drawing buffer, weighting the
 // pixels its edges cut by how much of each lies inside. Ink is measured against the paper
 // token, in the buffer's own values, where the blending happens.
-const TONE_SQUARES = [0.25, 0.05, 0.01];
+const TONE_SQUARES = [0.25, 0.05, 0.01, 0.002];
 const TONE_SPREAD = 0.08;
 const TONE_STEP = 0.04;
 
@@ -591,7 +592,7 @@ async function tone() {
         const out = {};
         for (const [part, c] of Object.entries(spots)) {
           const rows = ${JSON.stringify(TONE_SQUARES)}.map(() => []);
-          for (let k = 0; k <= 24; k++) {
+          for (let k = 0; k <= 4 * Math.log2(${MAX_ZOOM}); k++) {
             const zoom = 2 ** (k / 4);
             __ink.setCam({ x: c.x, y: c.y, w: 1 / zoom });
             __ink.hash();
@@ -642,7 +643,7 @@ async function tone() {
         });
       }
       writeFileSync(join(OUT, `tone-${label.split(' ')[0]}.txt`), lines.join('\n') + '\n');
-      check(`tone ${label}: each patch keeps its tone from full view to 64x (within ${TONE_SPREAD * 100}%)`, worstSpread.v <= TONE_SPREAD, `${lines.length} patches; worst ${(worstSpread.v * 100).toFixed(1)}%, ${worstSpread.where}`);
+      check(`tone ${label}: each patch keeps its tone from full view to ${MAX_ZOOM}x (within ${TONE_SPREAD * 100}%)`, worstSpread.v <= TONE_SPREAD, `${lines.length} patches; worst ${(worstSpread.v * 100).toFixed(1)}%, ${worstSpread.where}`);
       check(`tone ${label}: no step of the zoom pops (within ${TONE_STEP * 100}% per 2^(1/4))`, worstStep.v <= TONE_STEP, `worst ${(worstStep.v * 100).toFixed(1)}%, ${worstStep.where}`);
     } finally {
       await b.close();

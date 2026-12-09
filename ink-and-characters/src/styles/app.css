@@ -94,6 +94,15 @@ dd {
   width: 100%;
   height: 100%;
 }
+/* While a new painting is made, the old one falls back. */
+.viewport canvas[data-busy] {
+  opacity: 0.55;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .viewport canvas {
+    transition: opacity var(--dur-fast) ease-out;
+  }
+}
 /* The canvas covers the viewport, so its focus ring is drawn on a layer above it: a light
    cinnabar band that shows on the wall and a dark one inside it that shows on paper. */
 .viewport::after {

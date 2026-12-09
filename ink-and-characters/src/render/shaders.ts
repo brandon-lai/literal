@@ -143,7 +143,11 @@ void main() {
 
   float lod = max(0.0, log2(uEmTexels / max(emPx, 0.001))) + log2(1.0 + blurPx);
   bool hovered = gl_InstanceID == uHover;
-  float opacity = aLook.x * alpha * landed;
+  float tone = aLook.x;
+  // From afar the falls are bare paper, their 瀑 and 泉 so pale they only tint it; the ink
+  // deepens as the camera comes close enough to read them.
+  if (motion == 2) tone = mix(tone, min(0.75, 0.22 + 3.2 * tone), smoothstep(7.0, 26.0, emPx));
+  float opacity = tone * alpha * landed;
   if (hovered) opacity = max(opacity, 0.9 * alpha);
 
   vUv = aCorner * pad + 0.5;

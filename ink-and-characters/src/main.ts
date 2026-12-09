@@ -568,11 +568,17 @@ async function boot(): Promise<void> {
 
     const noticeEl = $('#notice');
     let noticeTimer = 0;
-    const notice = (text: string) => {
+    /** Show a line over the painting; it stays until `unnotice` when `ms` is 0. */
+    const notice = (text: string, ms = 6000) => {
       noticeEl.textContent = text;
       noticeEl.hidden = false;
       clearTimeout(noticeTimer);
-      noticeTimer = window.setTimeout(() => (noticeEl.hidden = true), 6000);
+      if (ms > 0) noticeTimer = window.setTimeout(() => (noticeEl.hidden = true), ms);
+    };
+    const unnotice = (text: string) => {
+      if (noticeEl.textContent !== text) return;
+      clearTimeout(noticeTimer);
+      noticeEl.hidden = true;
     };
 
     // WCAG 1.4.13. The pointer can travel from a mark onto its slip: once it has lingered on
@@ -802,7 +808,12 @@ async function boot(): Promise<void> {
       let overtaken = false;
       regenerate.setAttribute('aria-disabled', 'true');
       regenerate.dataset.busy = 'true';
-      status.textContent = fresh ? 'Painting a new landscape…' : 'Painting this landscape again…';
+      // Painting takes a second or two: say so at once, on screen as well as to a screen
+      // reader, and let the old painting fall back while the new one is made.
+      const painting = fresh ? 'Painting a new landscape…' : 'Painting this landscape again…';
+      status.textContent = painting;
+      notice(painting, 0);
+      canvas.dataset.busy = 'true';
       showCard(-1, false);
       try {
         const s = await compose(next);
@@ -831,6 +842,8 @@ async function boot(): Promise<void> {
         busy = false;
         regenerate.removeAttribute('aria-disabled');
         delete regenerate.dataset.busy;
+        delete canvas.dataset.busy;
+        unnotice(painting);
         wake();
       }
       // The address names another painting now. After a failure, don't retry the same seed.

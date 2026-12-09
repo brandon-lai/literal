@@ -135,7 +135,7 @@ export function paintRiver(p: Painter, rng: Rng, r: River, owner: number, depth:
   // open water between them is bare paper, as the reference leaves it. No line crosses
   // the boat or its fisherman, so they stand on clear water as one dark shape.
   const blocked = (x0: number, x1: number, y: number) =>
-    y > clear.y0 - 0.008 && y < clear.y1 + 0.005 && x1 > clear.x0 - 0.02 && x0 < clear.x1 + 0.02;
+    y > clear.y0 - 0.02 && y < clear.y1 + 0.005 && x1 > clear.x0 - 0.025 && x0 < clear.x1 + 0.025;
   const seeds = new Placer(0.045);
   const move = waterMotion(0.55);
   for (let k = 0; k < 1400; k++) {
@@ -206,10 +206,10 @@ export function paintShore(
     let half = span * rng.range(0.15, 0.38) * (1 - 0.08 * i);
     const amp = o.size * rng.range(0.8, 1.5);
     // Stop short of the boat, so it stands on clear water.
-    if (c && yk + amp > c.y0 - 0.008 && yk - amp < c.y1 + 0.005 && cx + half > c.x0 - 0.02 && cx - half < c.x1 + 0.02) {
+    if (c && yk + amp > c.y0 - 0.025 && yk - amp < c.y1 + 0.005 && cx + half > c.x0 - 0.03 && cx - half < c.x1 + 0.03) {
       const left = cx < (c.x0 + c.x1) / 2;
-      const a = left ? cx - half : c.x1 + 0.02;
-      const b = left ? c.x0 - 0.02 : cx + half;
+      const a = left ? cx - half : c.x1 + 0.03;
+      const b = left ? c.x0 - 0.03 : cx + half;
       cx = (a + b) / 2;
       half = (b - a) / 2;
     }
@@ -250,7 +250,13 @@ export function fall(x: (y: number) => number, half: (y: number) => number, y0: 
     left.push([x(y) - w, y]);
     right.push([x(y) + w, y]);
   }
-  return { x, half, y0, y1, ledges, poly: [...left, ...right.reverse()] };
+  // Over the top, a low dome where the water swells over the lip.
+  const cap: P[] = [];
+  for (let i = 1; i < 8; i++) {
+    const t = i / 8;
+    cap.push([right[0][0] + (left[0][0] - right[0][0]) * t, y0 - 0.0015 * Math.sin(Math.PI * t)]);
+  }
+  return { x, half, y0, y1, ledges, poly: [...left, ...right.reverse(), ...cap] };
 }
 
 const FALL_CHARS = [['瀑', 0.74], ['泉', 0.26]] as const;
@@ -277,6 +283,23 @@ export function paintFall(
   // At each ledge a rock juts over the water from the side the stream leaves, and the
   // water comes down past it: an outline of a few strokes, the streaks kept out of it.
   const lumps: { x: number; y: number; rx: number; ry: number }[] = [];
+  {
+    // The lip itself: a rounded edge of rock the water comes over, a little wider than it.
+    const h = f.half(f.y0 + 0.006);
+    const rx = h * rng.range(1.5, 1.9);
+    const ry = rng.range(0.005, 0.007);
+    const cx = f.x(f.y0) + h * rng.range(-0.2, 0.2);
+    const cy = f.y0 + ry * 0.45;
+    const path: P[] = [];
+    for (let i = 0; i <= 16; i++) {
+      const a = Math.PI * (1 + i / 16);
+      path.push([cx + rx * Math.cos(a) * (0.92 + 0.16 * rng.next()), cy + ry * Math.sin(a) * (0.9 + 0.2 * rng.next())]);
+    }
+    p.stroke(path, {
+      element: 'cliff', part: 'waterfall-rock', depth: o.depth + 0.012, size: Z * 0.95, tone: rng.range(0.75, 0.9), chars: rockChars,
+      width: Z * 1.2, noi: 0.5, wave: 20, pressMin: 0.5, taper: (t) => Math.min(1, 4 * t, 4 * (1 - t)), blur: 0.12,
+    }, rng);
+  }
   for (const l of f.ledges) {
     if (l < f.y0 + 0.02 || l > f.y1 - 0.02) continue;
     const dir = Math.sign(f.x(l + 0.02) - f.x(l - 0.01)) || 1;
