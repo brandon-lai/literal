@@ -289,6 +289,12 @@ export class Stage {
     this.composer.render();
   }
 
+  /** Blocks until the GPU has finished everything queued so far, by reading one pixel back. */
+  sync(): void {
+    const gl = this.renderer.getContext();
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+  }
+
   dispose(): void {
     this.composer.dispose();
     this.cloudGeo.dispose();

@@ -26,7 +26,10 @@ export function reelSupport(): ReelSupport | null {
 }
 
 export function exportReel(canvas: HTMLCanvasElement, support: ReelSupport, bitsPerSecond = 16_000_000): ReelJob {
-  const stream = canvas.captureStream(60);
+  // No frame rate: every drawn frame is captured. With captureStream(60) Chrome samples on a
+  // main-thread timer, and each time that timer runs late a drawn frame is skipped (up to one
+  // in six in the gate's runs).
+  const stream = canvas.captureStream();
   const rec = new MediaRecorder(stream, { mimeType: support.mime, videoBitsPerSecond: bitsPerSecond });
   const chunks: Blob[] = [];
   let failure: 'cancelled' | 'hidden' | 'error' | null = null;

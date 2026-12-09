@@ -224,6 +224,9 @@ async function boot(): Promise<void> {
 
   function loop(now: number): void {
     raf = 0;
+    // A frame requested during a long task (boot, the start of an export) can carry a
+    // timestamp from before the clock was set: it would draw the take at t < 0.
+    now = Math.max(now, lastNow);
     if (lastFrame) frames.push(now - lastFrame);
     if (frames.length > 4000) frames.splice(0, frames.length - 4000);
     lastFrame = now;
@@ -612,7 +615,9 @@ async function boot(): Promise<void> {
     $('[data-action=align]').addEventListener('click', align);
 
     // Pictures.
-    const pictureButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-picture]')];
+    // `button`, because the root element carries data-picture too: without it every click on
+    // the page rebuilt the cloud and replayed the arrival (and opened each Reel on a fade).
+    const pictureButtons = [...document.querySelectorAll<HTMLButtonElement>('button[data-picture]')];
     const markPicture = () => {
       for (const b of pictureButtons) b.setAttribute('aria-pressed', String(b.dataset.picture === picture));
     };
@@ -725,6 +730,11 @@ async function boot(): Promise<void> {
       arriveFrom = -1;
       reelSecond = -1;
       say('Recording the 20 second take at 1080 by 1920. Keep this tab in front.');
+      // The resize to 1080 × 1920 reallocates every render target. Draw the first frame and
+      // wait for it before the recorder and the clock start, so the file doesn't open on a stall.
+      recordStart = performance.now();
+      draw(recordStart);
+      stage.sync();
       const job = exportReel(canvas, support);
       reelJob = job;
       recordStart = performance.now();
@@ -777,7 +787,12 @@ async function boot(): Promise<void> {
     frozen = { t: FIXED_T, pose: RECORD ? takePose(FIXED_T) : { ...orbit.pose } };
     draw(performance.now());
   } else {
-    recordStart = performance.now();
+    // Draw the first frame once, and wait for it, before the clock starts. It carries every
+    // shader compile and pipeline build (83 ms on an M3 Pro), which would otherwise be a
+    // stall in the take's first second.
+    draw(performance.now());
+    stage.sync();
+    recordStart = lastNow = performance.now();
     wake();
   }
   hook.ready = true;
