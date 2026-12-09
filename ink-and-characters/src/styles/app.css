@@ -101,12 +101,16 @@ dd {
   opacity: 0.55;
 }
 /* The canvas covers the viewport, so its focus ring is drawn on a layer above it: a light
-   cinnabar band that shows on the wall and a dark one inside it that shows on paper. */
+   cinnabar band that shows on the wall and a dark one inside it that shows on paper. At
+   full view it frames the painting; zoomed in, the painting fills the window and so does the ring. */
 .viewport::after {
   content: '';
   position: absolute;
-  inset: 0;
+  inset: var(--art-t, 0px) calc(100% - var(--art-r, 100%)) var(--art-b, 0px) var(--art-l, 0px);
   pointer-events: none;
+}
+[data-zoomed='true'] .viewport::after {
+  inset: 0;
 }
 .viewport:focus-visible::after {
   outline: 2px solid var(--focus-on-wall);
@@ -454,6 +458,9 @@ dd {
   color-scheme: light;
   overflow: auto;
   overscroll-behavior: contain;
+  /* Keeps a link that focus scrolls to clear of the sticky foot (its 44 px button, padding
+     and a little air). */
+  scroll-padding-block-end: calc(44px + 2 * var(--space-md) + var(--space-sm));
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) transparent;
   opacity: 0;
@@ -510,11 +517,13 @@ dd {
   outline-color: var(--focus-on-paper);
 }
 .sheet-body {
+  --pad-y: var(--space-2xl);
+  --pad-x: var(--space-2xl);
   display: grid;
   /* One column no wider than the sheet; the dictionary scrolls inside its own box. */
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-md);
-  padding: var(--space-2xl);
+  padding: var(--pad-y) var(--pad-x);
 }
 .sheet-head {
   display: flex;
@@ -587,10 +596,17 @@ dd {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+/* Pinned to the sheet's lower edge, so Close stays in reach and the text visibly runs on
+   beneath it while there is more to read. */
 .sheet-foot {
+  position: sticky;
+  bottom: 0;
   display: flex;
   justify-content: end;
-  margin-top: var(--space-xl);
+  margin: var(--space-xl) calc(-1 * var(--pad-x)) calc(-1 * var(--pad-y));
+  padding: var(--space-md) var(--pad-x);
+  background: var(--card);
+  box-shadow: 0 -1px 0 var(--rule);
 }
 .button-ink {
   min-height: 44px;
@@ -632,7 +648,8 @@ dd {
     max-height: calc(100dvh - 16px);
   }
   .sheet-body {
-    padding: var(--space-xl) var(--space-lg);
+    --pad-y: var(--space-xl);
+    --pad-x: var(--space-lg);
   }
 }
 
@@ -640,6 +657,7 @@ dd {
 .dict-wrap {
   margin-top: var(--space-xs);
   overflow-x: auto;
+  container-type: inline-size;
 }
 .dict {
   width: 100%;
@@ -653,10 +671,24 @@ dd {
   border-bottom: 1px solid var(--rule);
   text-align: start;
   vertical-align: baseline;
+  /* Where the browser can hyphenate, a long meaning breaks inside a word rather than
+     widening the table. */
+  hyphens: auto;
+}
+.dict :is(th, td):last-child {
+  padding-inline-end: 0;
 }
 .dict thead th {
   font-weight: 400;
   color: var(--text-muted);
+  hyphens: none;
+}
+/* The four headings don't fit whole in a box this narrow (a 320 px phone), and Chrome
+   won't hyphenate them, so there, and only there, they break at their soft hyphens. */
+@container (max-width: 290px) {
+  .dict thead th {
+    hyphens: manual;
+  }
 }
 .dict .dict-group th {
   padding-top: var(--space-lg);

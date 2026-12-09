@@ -14,5 +14,5 @@ export function dictionaryHtml(): string {
     });
     return `<tbody><tr class="dict-group"><th scope="rowgroup" colspan="4">${esc(e.name)}</th></tr>${rows.join('')}</tbody>`;
   });
-  return `<table class="dict"><caption class="sr-only">Every character in the painting, by what it paints</caption><thead><tr><th scope="col">Character</th><th scope="col">Meaning</th><th scope="col">Mandarin</th><th scope="col">Cantonese</th></tr></thead>${groups.join('')}</table>`;
+  return `<table class="dict"><caption class="sr-only">Every character in the painting, by what it paints</caption><thead><tr><th scope="col">Char&shy;acter</th><th scope="col">Meaning</th><th scope="col">Man&shy;darin</th><th scope="col">Can&shy;tonese</th></tr></thead>${groups.join('')}</table>`;
 }

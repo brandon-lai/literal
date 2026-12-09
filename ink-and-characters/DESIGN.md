@@ -278,12 +278,18 @@ bottom margin. Where the wall beside the scroll is wide enough (320 px or more),
 label hangs to the right of it with its foot level with the scroll's bottom edge, the way
 a museum hangs one, as long as it is no taller than the scroll and its longest word fits.
 Otherwise it sits in the top margin, starting at the scroll's left edge, and shortens to
-the title and one line. A larger default text size or a zoomed-in browser can make it
-taller than the margin. Then it first takes the page's full width, where it wraps least,
-and only if it still doesn't fit do the top and bottom margins grow to hold it. The
-painting gives up only that much room. In About, the dictionary
-table scrolls sideways in its own box when it can't fit, and only then joins the tab
-order. Zooming in is stepping close, so the label fades away and the rail floats over the
+the title and one line, centred in the margin with at least 14 px of wall above and below
+it so it reads as a label on the wall and not as part of the scroll's edge. A larger
+default text size or a zoomed-in browser can make it taller than that. Then it first takes
+the page's full width, where it wraps least, and only if it still doesn't fit do the top
+and bottom margins grow to hold it. The painting gives up only that much room. In About,
+the dictionary's headings break at a soft hyphen when its box is too narrow for them
+whole, so the table fits a 320 px screen; it scrolls sideways in its own box only when it
+still can't fit, and only then joins the tab order.
+The sheet's foot, with its Close button, sticks to the bottom of the sheet under a ruled
+top, so the text visibly runs on beneath it: the cue that the dictionary and the sources
+lie below doesn't depend on a scrollbar, which macOS, iOS and Android hide until you
+scroll. Zooming in is stepping close, so the label fades away and the rail floats over the
 paper on its own plate. The one thing allowed over the painting at full view is the notice
 line above the rail. It says why an action did nothing and leaves after 6 s, or says
 "Painting a new landscape…" for as long as a new painting takes. The status region says the
@@ -303,10 +309,13 @@ once: the old painting dims to 55%, the notice line says "Painting a new landsca
 tool turns `aria-disabled` with its icon turning slowly (motion-safe only), and the status
 region announces the start and then the result.
 
-The painting is the first tab stop and the rail the second. The canvas fills the painting's
-box, so the painting's focus ring is drawn on a layer above it
-(`.viewport:focus-visible::after`): a light cinnabar band that shows on the wall and a dark
-one inside it that shows on the paper.
+The painting is the first tab stop and the rail the second. The canvas fills the window,
+so the painting's focus ring is drawn on a layer above it
+(`.viewport:focus-visible::after`). At full view that layer is inset to the painting's
+box, which the page publishes as `--art-*`, so the ring frames the painting and not the
+window; zoomed in, where paper fills the window, it covers the window. Its outer 2 px band
+is light cinnabar, which shows against the wall, and the 2 px inside it are dark cinnabar,
+which show on the paper.
 
 The dictionary slip hangs beside the mark it names, 16 px clear of the glyph's box as
 drawn (moved and turned), on the side the pointer came from, so a sweep across the painting

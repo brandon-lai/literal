@@ -186,7 +186,10 @@ async function boot(): Promise<void> {
     const margin = parseFloat(getComputedStyle(root).getPropertyValue('--space-lg')) || 16;
     const fitsAcross = () => label.scrollWidth <= label.clientWidth + 1;
     let { left, top } = art();
-    const fits = () => fitsAcross() && labelHeight() + safeTop + 4 <= top + 0.5;
+    // The label is centred in the margin above the painting; this keeps 14 px of wall on
+    // either side of it, so it never touches the paper or the window's edge.
+    const room = () => labelHeight() + safeTop + 28;
+    const fits = () => fitsAcross() && room() <= top + 0.5;
     if (left >= 320) {
       // Beside the painting if the wall holds it: no taller than the painting, and clear of
       // the window's edge with its longest word.
@@ -201,7 +204,7 @@ async function boot(): Promise<void> {
     // goes back to the painting's edge if it fits there as well.
     root.dataset.label = 'top-wide';
     if (fits()) return;
-    stage.my = labelHeight() + safeTop + 4;
+    stage.my = room();
     ({ top } = art());
     root.dataset.label = 'top';
     if (fits()) return;

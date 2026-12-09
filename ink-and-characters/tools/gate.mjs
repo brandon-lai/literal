@@ -1236,7 +1236,8 @@ async function layout() {
       await b.shot(join(dir, `${w}x${h}-${px}px.png`));
       const l = await b.eval(LABEL);
       const above = l.mode !== 'side';
-      const clear = above ? l.artT - l.bottom : l.top - l.artT + 0.5;
+      // Above the painting the label keeps 14 px of wall between it and the paper (main.ts).
+      const clear = above ? l.artT - l.bottom - 13.5 : l.top - l.artT + 0.5;
       check(
         `layout ${name}: the label is whole and ${above ? 'clear of' : 'no taller than'} the painting`,
         l.top >= 0 && l.bottom <= h && l.left >= 0 && l.right <= w && l.sw <= l.cw + 1 && clear >= 0,
@@ -1248,7 +1249,7 @@ async function layout() {
       const pw = l.artR - l.artL;
       check(
         `layout ${name}: the painting keeps its size unless the label needs the room`,
-        pw >= full - 0.5 || l.artT <= l.wide + 4.5,
+        pw >= full - 0.5 || l.artT <= l.wide + 28.5,
         `painting ${pw.toFixed(1)} px wide, ${full.toFixed(1)} px with the usual margins; ${l.mode}, label ${(l.bottom - l.top).toFixed(1)} px tall, ${l.wide.toFixed(1)} px at full width`,
       );
 

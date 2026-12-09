@@ -34,7 +34,9 @@ export function rail(el: HTMLElement): void {
   el.addEventListener('pointerenter', (e) => {
     if (e.pointerType !== 'mouse') return;
     clearTimeout(warm);
-    warm = window.setTimeout(() => (el.dataset.tips = 'warm'), 600);
+    const token = getComputedStyle(el).getPropertyValue('--tip-delay').trim();
+    const delay = parseFloat(token) * (token.endsWith('ms') ? 1 : token.endsWith('s') ? 1000 : NaN) || 600;
+    warm = window.setTimeout(() => (el.dataset.tips = 'warm'), delay);
   });
   el.addEventListener('pointerleave', () => {
     clearTimeout(warm);
