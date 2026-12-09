@@ -39,7 +39,7 @@ export function buildStrays(count: number, glyphs: readonly number[], seed: numb
       s.freq[i * 3 + a] = (random() < 0.5 ? -1 : 1) * (1 + Math.floor(random() * 2));
       s.phase[i * 3 + a] = random() * Math.PI * 2;
     }
-    s.size[i] = 0.05 + Math.pow(random(), 2) * 0.16;
+    s.size[i] = 0.03 + Math.pow(random(), 3) * 0.1;
     s.glyph[i] = glyphs[Math.floor(random() * glyphs.length)];
   }
   return s;
@@ -62,7 +62,8 @@ export function tintStrays(s: Strays, grid: Grid, seed: number): void {
       g = 0.5 * (grid.rgb[c * 3 + 1] / m) + 0.5 * 0.9;
       b = 0.5 * (grid.rgb[c * 3 + 2] / m) + 0.5 * 0.75;
     }
-    const k = 0.18 + random() * 0.5;
+    // Mostly faint dust, with the odd bright mote.
+    const k = 0.08 + Math.pow(random(), 2.5) * 0.5;
     s.color[i * 3] = r * k;
     s.color[i * 3 + 1] = g * k;
     s.color[i * 3 + 2] = b * k;

@@ -126,15 +126,17 @@ export function drawTree(): Grid {
     ctx.restore();
   }
 
-  // A string of warm lights swagged across each tier.
+  // A string of warm lights swagged across each tier, kept inside the branches.
   for (let i = 1; i < TIERS.length; i++) {
     const t = TIERS[i];
-    const y0 = t.top + (t.bottom - t.top) * 0.58;
-    const w = t.half * 0.82;
-    for (let k = 0; k <= 14; k++) {
-      const u = k / 14;
+    const y0 = t.top + (t.bottom - t.top) * 0.62;
+    for (let k = 0; k <= 12; k++) {
+      const u = k / 12;
+      const yy = y0 + Math.sin(u * Math.PI) * 60 - (u - 0.5) * 70;
+      // The tier's half-width at this height, less a margin.
+      const w = t.half * Math.min(1, Math.max(0, (yy - t.top) / (t.bottom - t.top))) * 0.8;
       const x = CX - w + 2 * w * u;
-      const y = y0 + Math.sin(u * Math.PI) * 70 - u * 60;
+      const y = yy;
       ctx.beginPath();
       ctx.arc(x, y, 13, 0, TAU);
       ctx.fillStyle = '#000';
@@ -147,7 +149,7 @@ export function drawTree(): Grid {
   }
 
   // Baubles.
-  const colors = ['#e2403a', '#f3c24f', '#6fb7ff', '#e2403a', '#f3c24f'];
+  const colors = ['#ff5a4e', '#ffd25e', '#7cc0ff', '#ff5a4e', '#ffd25e'];
   const spots: [number, number][] = [
     [-70, 560], [60, 700], [-150, 760], [150, 930], [-40, 900], [-250, 1010],
     [260, 1180], [40, 1120], [-170, 1210], [-330, 1450], [130, 1400], [340, 1470], [-60, 1500],

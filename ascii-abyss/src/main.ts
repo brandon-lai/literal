@@ -7,7 +7,7 @@ import { loadCjk, loadMono, type GlyphSet, type Glyphs } from './atlas';
 import { DecodeError, gridFromFile } from './images/sample';
 import { isKey, KEY, Orbit } from './orbit';
 import { hashString } from './rng';
-import { Stage, type Pose } from './render/stage';
+import { Stage, type Look, type Pose } from './render/stage';
 import { buildStrays, tintStrays, type Strays } from './render/strays';
 import { exportReel, reelSupport, type ReelJob } from './reel';
 import { describe, PICTURES, spokenFor, type PictureKey } from './ui/describe';
@@ -72,6 +72,8 @@ export interface AbyssHook {
   lastRebuild: RebuildTimes | null;
   lastReel: { bytes: number; seconds: number; mime: string } | null;
   frames: number[];
+  /** Tune the look live (bloom, fog, gain); used for checks and tuning, not by the page. */
+  look(l: Partial<Look>): void;
 }
 
 declare global {
@@ -427,6 +429,10 @@ async function boot(): Promise<void> {
     setGlyphs,
     lastRebuild: null,
     lastReel: null,
+    look(l) {
+      stage.setLook(l);
+      redraw();
+    },
     frames,
   };
   window.__abyss = hook;

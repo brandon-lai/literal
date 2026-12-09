@@ -57,9 +57,13 @@ export interface Look {
   fogAbs: number;
   fogStart: number;
   fogRel: number;
+  /** Extra exposure for the scattered cloud, off-axis. It falls to 1 as the camera aligns. */
+  gain: number;
+  /** The most exposure added for pulling back past the key distance, off-axis. */
+  away: number;
 }
 
-export const LOOK: Look = { bloom: 0.75, threshold: 0.5, fogAbs: 0.09, fogStart: 6, fogRel: 0.05 };
+export const LOOK: Look = { bloom: 0.75, threshold: 0.5, fogAbs: 0.065, fogStart: 7, fogRel: 0.05, gain: 1.8, away: 1.8 };
 
 export class Stage {
   readonly renderer: WebGLRenderer;
@@ -78,10 +82,12 @@ export class Stage {
   count = 0;
   /** Picture fade-in after a rebuild, 0..1. */
   arrive = 1;
-  /** How strongly strays show (1) or hide (0), set from the camera each frame unless frozen. */
-  strayGain = 1;
+  private gain: number;
+  private away: number;
 
   constructor(canvas: HTMLCanvasElement, look: Look = LOOK) {
+    this.gain = look.gain;
+    this.away = look.away;
     this.renderer = new WebGLRenderer({
       canvas,
       antialias: false,
@@ -175,6 +181,8 @@ export class Stage {
     if (look.fogAbs !== undefined) this.shared.uFogAbs.value = look.fogAbs;
     if (look.fogStart !== undefined) this.shared.uFogStart.value = look.fogStart;
     if (look.fogRel !== undefined) this.cloudMat.uniforms.uFogRel.value = look.fogRel;
+    if (look.gain !== undefined) this.gain = look.gain;
+    if (look.away !== undefined) this.away = look.away;
   }
 
   setAtlas(atlas: Atlas): void {
@@ -248,8 +256,8 @@ export class Stage {
     this.camera.fov = (Math.atan(tanHalf) * 360) / Math.PI;
     this.camera.updateProjectionMatrix();
     this.shared.uPxPerUnit.value = height / (2 * tanHalf);
-    // Glyphs taller than a tenth of the frame start to fade.
-    this.shared.uBigPx.value = height * 0.09;
+    // Glyphs taller than a twentieth of the frame start to fade; by three times that they are gone.
+    this.shared.uBigPx.value = height * 0.05;
   }
 
   /** How far the camera is from the key camera, in world units. */
@@ -269,6 +277,13 @@ export class Stage {
     this.shared.uTime.value = ((time % TAKE) + TAKE) % TAKE;
     const off = cam.position.distanceTo(KEY);
     this.cloudMat.uniforms.uAlign.value = 1 - smoothstep(0, 2.4, off);
+    // Scattered, each glyph carries only a share of its cell, so the chaos is lifted a little;
+    // the lift is gone well before the lock, where the shares add back up to the picture.
+    // Pulled back past the key distance the glyphs also cover less of the screen, by the
+    // square of the distance, so the exposure follows it (capped) like a camera's would.
+    const lift = smoothstep(0.3, 2.6, off);
+    const away = Math.min(this.away, Math.max(1, (pose.dist / KEY_DIST) ** 2));
+    this.cloudMat.uniforms.uGain.value = (1 + (this.gain - 1) * lift) * (1 + (away - 1) * lift);
     this.cloudMat.uniforms.uArrive.value = this.arrive;
     this.strayMat.uniforms.uStray.value = opts.strays ?? smoothstep(0.06, 0.6, off);
     this.composer.render();

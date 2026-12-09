@@ -29,7 +29,7 @@ export interface Cloud {
   /** inverse depth at rest, drift amplitude (in inverse depth), drift cycles per take, drift phase. */
   motion: Float32Array;
   glyph: Float32Array;
-  /** Linear RGB, already divided by the number of glyphs sharing the cell, so they add up to it. */
+  /** Linear RGB: each glyph carries a share of its cell's colour, and the shares add up to it. */
   color: Float32Array;
   /** Cells that carry glyphs, and cells skipped as black. */
   lit: number;
@@ -91,6 +91,7 @@ export function buildCloud(grid: Grid, ramp: Ramp, opts: CloudOptions): Cloud {
   const motion = new Float32Array(count * 4);
   const glyph = new Float32Array(count);
   const color = new Float32Array(count * 3);
+  const share = new Float64Array(MAX_COPIES);
   let j = 0;
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
@@ -103,10 +104,15 @@ export function buildCloud(grid: Grid, ramp: Ramp, opts: CloudOptions): Cloud {
       // Colour: the cell's hue at the lifted level, shared out between its k glyphs.
       const m = Math.max(rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2], 1e-6);
       const lin = srgbToLinear(level);
-      const cr = ((rgb[i * 3] / m) * lin) / k;
-      const cg = ((rgb[i * 3 + 1] / m) * lin) / k;
-      const cb = ((rgb[i * 3 + 2] / m) * lin) / k;
+      const cr = (rgb[i * 3] / m) * lin;
+      const cg = (rgb[i * 3 + 1] / m) * lin;
+      const cb = (rgb[i * 3 + 2] / m) * lin;
+      // Uneven shares that still sum to one: off-axis a few glyphs glint and most are dust,
+      // and from the key view they add back up to exactly the cell.
+      let sum = 0;
+      for (let q = 0; q < k; q++) sum += (share[q] = -Math.log(1 - random() * 0.999));
       for (let q = 0; q < k; q++, j++) {
+        const w = share[q] / sum;
         origin[j * 3 + 2] = KEY_DIST;
         ray[j * 3] = x * TAN_X;
         ray[j * 3 + 1] = y * TAN_Y;
@@ -119,9 +125,9 @@ export function buildCloud(grid: Grid, ramp: Ramp, opts: CloudOptions): Cloud {
         motion[j * 4 + 2] = 1 + Math.floor(random() * 3);
         motion[j * 4 + 3] = random() * Math.PI * 2;
         glyph[j] = g;
-        color[j * 3] = cr;
-        color[j * 3 + 1] = cg;
-        color[j * 3 + 2] = cb;
+        color[j * 3] = cr * w;
+        color[j * 3 + 1] = cg * w;
+        color[j * 3 + 2] = cb * w;
       }
     }
   }

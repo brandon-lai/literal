@@ -18,8 +18,10 @@ const GPU_FLAGS =
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export async function launch({ width, height, dpr = 1, mobile = false, touch = false, reduced = false, net = null }) {
-  const port = 9200 + Math.floor(Math.random() * 700);
   const profile = mkdtempSync(join(tmpdir(), 'abyss-cdp-'));
+  // CDP over a pipe, not a WebSocket: Node's WebSocket negotiates permessage-deflate and
+  // drops the connection on any message over about 4 MB decompressed, which a full-size
+  // PNG of a busy frame exceeds. Every later call then timed out and looked like a hung GPU.
   const proc = spawn(
     CHROME,
     [
@@ -31,34 +33,21 @@ export async function launch({ width, height, dpr = 1, mobile = false, touch = f
       '--disable-background-timer-throttling',
       '--disable-renderer-backgrounding',
       '--disable-backgrounding-occluded-windows',
-      `--remote-debugging-port=${port}`,
+      '--remote-debugging-pipe',
       `--user-data-dir=${profile}`,
       `--window-size=${width},${height}`,
       'about:blank',
     ],
-    { stdio: 'ignore' },
+    { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] },
   );
   const exited = new Promise((r) => proc.once('exit', r));
-  let target;
-  for (let i = 0; i < 80 && !target; i++) {
-    try {
-      const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-      target = list.find((t) => t.type === 'page');
-    } catch {
-      // Chrome is not listening yet.
-    }
-    if (!target) await sleep(250);
-  }
-  if (!target) {
-    proc.kill();
-    throw new Error(`Chrome never opened a debugging port (${CHROME})`);
-  }
-  const ws = new WebSocket(target.webSocketDebuggerUrl);
+  const toChrome = proc.stdio[3];
+  const fromChrome = proc.stdio[4];
   let id = 0;
+  let closed = null;
   const pending = new Map();
   const listeners = new Map();
-  ws.onmessage = (e) => {
-    const msg = JSON.parse(e.data);
+  const dispatch = (msg) => {
     if (msg.id && pending.has(msg.id)) {
       const { resolve, reject } = pending.get(msg.id);
       pending.delete(msg.id);
@@ -68,9 +57,29 @@ export async function launch({ width, height, dpr = 1, mobile = false, touch = f
       for (const fn of listeners.get(msg.method) ?? []) fn(msg.params);
     }
   };
-  await new Promise((r) => (ws.onopen = r));
-  const send = (method, params = {}, ms = 60_000) =>
+  let partial = [];
+  fromChrome.on('data', (chunk) => {
+    let from = 0;
+    for (let end = chunk.indexOf(0); end !== -1; end = chunk.indexOf(0, from)) {
+      partial.push(chunk.subarray(from, end));
+      dispatch(JSON.parse(Buffer.concat(partial).toString('utf8')));
+      partial = [];
+      from = end + 1;
+    }
+    if (from < chunk.length) partial.push(chunk.subarray(from));
+  });
+  const fail = (why) => {
+    closed = why;
+    for (const { reject } of pending.values()) reject(new Error(`Chrome went away: ${why}`));
+    pending.clear();
+  };
+  fromChrome.on('close', () => fail('pipe closed'));
+  toChrome.on('error', (e) => fail(e.message));
+  let session = null;
+  // Browser-level methods go without a session; everything else goes to the page.
+  const raw = (method, params = {}, ms = 60_000, sessionId = session) =>
     new Promise((resolve, reject) => {
+      if (closed) return reject(new Error(`Chrome went away: ${closed}`));
       const i = ++id;
       const timer = setTimeout(() => {
         pending.delete(i);
@@ -81,9 +90,23 @@ export async function launch({ width, height, dpr = 1, mobile = false, touch = f
         reject: (e) => (clearTimeout(timer), reject(e)),
       });
       if (process.env.GATE_DEBUG) console.log(`  → ${method} ${JSON.stringify(params).slice(0, 100)}`);
-      ws.send(JSON.stringify({ id: i, method, params }));
+      toChrome.write(`${JSON.stringify({ id: i, method, params, ...(sessionId ? { sessionId } : {}) })}\0`);
     });
+  const send = (method, params = {}, ms = 60_000) =>
+    raw(method, params, ms, /^(Browser|Target)\./.test(method) ? null : session);
   const on = (method, fn) => listeners.set(method, [...(listeners.get(method) ?? []), fn]);
+
+  let target;
+  for (let i = 0; i < 80 && !target; i++) {
+    const r = await raw('Target.getTargets', {}, 5000, null).catch(() => null);
+    target = r?.targetInfos.find((t) => t.type === 'page');
+    if (!target) await sleep(250);
+  }
+  if (!target) {
+    proc.kill();
+    throw new Error(`Chrome never opened a page (${CHROME})`);
+  }
+  session = (await raw('Target.attachToTarget', { targetId: target.targetId, flatten: true }, 10_000, null)).sessionId;
 
   await send('Page.enable');
   await send('Runtime.enable');
@@ -99,6 +122,7 @@ export async function launch({ width, height, dpr = 1, mobile = false, touch = f
 
   const b = {
     pid: proc.pid,
+    on,
     send,
     async eval(expression) {
       const r = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
@@ -146,7 +170,6 @@ export async function launch({ width, height, dpr = 1, mobile = false, touch = f
     async close() {
       // Chrome can drop the socket before it answers Browser.close, so don't wait long.
       await send('Browser.close', {}, 3000).catch(() => {});
-      ws.close();
       try {
         proc.kill();
       } catch {
