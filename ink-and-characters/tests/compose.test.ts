@@ -107,16 +107,22 @@ describe.each(SEEDS)('seed %s', (seed) => {
       (g) => g.paint === Paint.Ink && Math.abs(g.x - h.x) + g.size / 2 < halfW && Math.abs(g.y - h.y) + g.size / 2 < halfH,
     );
     const shan = whole.filter((g) => g.char === '山');
-    expect(whole.length).toBeGreaterThanOrEqual(40);
+    // The patch's own 山, set bold, are what the held view is for.
+    const crisp = shan.filter((g) => g.bold);
+    expect(crisp.length).toBeGreaterThanOrEqual(40);
     expect(shan.length / whole.length).toBeGreaterThanOrEqual(0.9);
     for (const g of whole) expect(g.part).toBe('main-peak');
-    // Up close no two 山 may stack into 出: one above another they keep clear.
-    for (const a of shan) {
-      for (const b of shan) {
+    // Up close no two of them may stack into 出: one above another they keep clear.
+    for (const a of crisp) {
+      for (const b of crisp) {
         if (a === b || Math.abs(a.x - b.x) > 0.3 * a.size) continue;
         expect(Math.abs(a.y - b.y)).toBeGreaterThan(0.6 * Math.min(a.size, b.size));
       }
     }
+    // The flank's own strokes, under them, are the paler layer they are laid over (積墨).
+    const tones = crisp.map((g) => g.tone).sort((a, b) => a - b);
+    const mid = tones[tones.length >> 1];
+    for (const g of whole) if (!g.bold) expect(g.tone).toBeLessThan(0.85 * mid);
   });
 
   test('the reel camera never shows anything beyond the painting', () => {

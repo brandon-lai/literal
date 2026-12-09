@@ -9,8 +9,10 @@ import { Anim, Paint, type Glyph } from './types';
  * summed-area table.
  */
 export class InkMap {
-  private readonly nx: number;
-  private readonly ny: number;
+  readonly nx: number;
+  readonly ny: number;
+  /** Optical depth of each cell, −ln(1 − darkness), row by row. */
+  readonly depth: Float32Array;
   private readonly sat: Float64Array;
 
   constructor(
@@ -24,7 +26,7 @@ export class InkMap {
   ) {
     const nx = (this.nx = Math.max(1, Math.ceil((x1 - x0) / cell)));
     const ny = (this.ny = Math.max(1, Math.ceil((y1 - y0) / cell)));
-    const depth = new Float32Array(nx * ny);
+    const depth = (this.depth = new Float32Array(nx * ny));
     for (const g of glyphs) {
       // Mist, cloud and birds move, so they are not part of any one place's tone.
       if (g.paint !== Paint.Ink || g.anim === Anim.Drift || g.anim === Anim.Fly || !only(g)) continue;
