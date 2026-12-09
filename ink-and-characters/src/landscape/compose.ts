@@ -784,7 +784,7 @@ function paint(p: Painter, L: Layout, rng: (label: string) => Rng, fallBottom: n
       paintMount(p, r, h.m, h.form, {
         element: 'cliff', part: 'foreground-rock', depth: h.depth, chars: chooser('cliff', 0.55),
         line: { size: 0.0036, tone: 0.95, width: 0.008 },
-        tex: { n: 18, len: 0.2, dis: flanks(0.1, 0.38), size: 0.0032, tone: [0.55, 1] },
+        tex: { n: 32, len: 0.2, dis: flanks(0.1, 0.38), size: 0.0038, tone: [0.6, 1] },
         shade: { share: 0.5, amount: 0.03, radius: 0.0055 },
         moss: 6,
       });
@@ -814,7 +814,7 @@ function paint(p: Painter, L: Layout, rng: (label: string) => Rng, fallBottom: n
         line: { size: lerp(0.0026, 0.0031, t), tone: lerp(0.88, 0.95, t), width: lerp(0.0046, 0.0062, t) },
         tex: {
           n: Math.max(4, Math.round(lerp(8, 15, t) * Math.min(1.4, (u1 - u0) * h.m.wid / 0.35))), len: 0.28,
-          dis: (rr) => rr.range(u0, u1), size: lerp(0.0024, 0.0029, t), tone: [0.5, 0.9],
+          dis: (rr) => rr.range(u0, u1), size: lerp(0.0029, 0.0035, t), tone: [0.5, 0.9],
         },
         foot: { size: lerp(0.0026, 0.0031, t), tone: 0.6, scale: lerp(0.8, 1, t) },
         shade: { share: 0.3, amount: 0.03, radius: 0.007, maxLayer: 2.5 },
@@ -845,7 +845,7 @@ function paint(p: Painter, L: Layout, rng: (label: string) => Rng, fallBottom: n
       paintMount(p, r, h.m, h.form, {
         element: 'cliff', part: 'bank', depth: h.depth, chars: chooser('cliff', 0.55), keep: h.keep,
         line: { size: 0.0027, tone: 0.9, width: 0.0048 },
-        tex: { n: 9, len: 0.3, size: 0.0025, tone: [0.45, 0.9] },
+        tex: { n: 9, len: 0.3, size: 0.0029, tone: [0.45, 0.9] },
         foot: { size: 0.0028, tone: 0.55, scale: 0.8 },
         shade: { share: 0.4, amount: 0.035, radius: 0.006 },
         moss: 3,
@@ -862,7 +862,7 @@ function paint(p: Painter, L: Layout, rng: (label: string) => Rng, fallBottom: n
       paintMount(p, r, h.m, h.form, {
         element: 'mountain', part: 'main-peak', depth: h.depth, chars: peak, keep: h.keep,
         line: { size: 0.0027, tone: 0.85, width: 0.005 },
-        tex: { n: 12, len: 0.22, size: 0.0025, tone: [0.5, 0.95] },
+        tex: { n: 16, len: 0.22, size: 0.0025, tone: [0.5, 0.95] },
         foot: { size: 0.0026, tone: 0.5, scale: 0.8 },
         shade: { share: 0.35, amount: 0.035, radius: 0.006 },
         moss: 4,
@@ -879,7 +879,7 @@ function paint(p: Painter, L: Layout, rng: (label: string) => Rng, fallBottom: n
       paintMount(p, r, h.m, h.form, {
         element: 'mountain', part: 'main-peak', depth: h.depth, chars: peak, keep: h.keep,
         line: { size: 0.0028, tone: 0.9, width: 0.0058 },
-        tex: { n: 24, len: 0.24, size: 0.0025, tone: [0.55, 1] },
+        tex: { n: 36, len: 0.24, size: 0.0025, tone: [0.55, 1] },
         shade: { share: 0.35, amount: 0.04, radius: 0.006 },
         moss: 8,
       });
@@ -898,7 +898,7 @@ function paint(p: Painter, L: Layout, rng: (label: string) => Rng, fallBottom: n
     paintMount(p, r, L.summit.m, L.summit.form, {
       element: 'mountain', part: 'main-peak', depth: D.summit, chars: peak, keep: L.summit.keep,
       line: { size: 0.0029, tone: 0.95, width: 0.0068 },
-      tex: { n: 50, len: 0.26, size: 0.0026, tone: [0.6, 1] },
+      tex: { n: 100, len: 0.26, size: 0.0026, tone: [0.6, 1] },
       shade: { share: 0.35, amount: 0.05, radius: 0.006 },
       moss: 22,
       spare: (x, y) => Math.hypot(x - spot.x, y - spot.y) < PATCH_R * 1.3,

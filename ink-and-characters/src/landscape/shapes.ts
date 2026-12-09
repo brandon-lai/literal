@@ -197,19 +197,30 @@ export interface TexStroke {
   path: P[];
   layer: number;
   mid: number;
-  /** The first and heaviest stroke of its bunch. */
+  /** The first stroke of its bunch. */
   lead: boolean;
-  /** On the shadowed right flank. */
+  /** On the shaded flank, right of the summit. */
   right: boolean;
+  /** Whether the path runs downhill as it goes. */
+  down: boolean;
+  /** How hard the brush bears down: 0 is a hairline, 1 the darkest accent. */
+  weight: number;
+  /** Character size, as a share of the texture's. */
+  scale: number;
 }
 
 /**
  * Texture strokes, after texture(): pieces of contour lines interpolated between the
  * nested layers, nervous on the outer layers and calmer inside. They come in bunches,
- * the way hemp-fibre strokes (披麻皴) are laid: a long lead
- * stroke and a few shorter ones beside it on the neighbouring contours, then bare rock
- * before the next bunch. Two in three bunches go to the shadowed right flank, leaving
- * the lit left face mostly paper.
+ * the way hemp-fibre strokes (披麻皴) are laid: a lead stroke and a few lighter ones
+ * beside it on the neighbouring contours, then bare rock before the next bunch. Two in
+ * three bunches go to the shaded right flank, leaving the lit left face mostly paper.
+ *
+ * No two strokes are alike: lengths run from short flicks to long sweeps, the weight
+ * from a hairline to a near-black accent, the characters from small to large, and the
+ * brush sometimes lifts partway and comes down again. On the shaded flank a lead may
+ * fork, a branch leaving it and drifting off across the contours, and some bunches are
+ * crossed by a short stroke cutting down through them.
  */
 export function bunches(vn: ValueNoise, rng: Rng, layers: P[][], o: TexOpts): TexStroke[] {
   const nl = layers.length;
@@ -217,38 +228,105 @@ export function bunches(vn: ValueNoise, rng: Rng, layers: P[][], o: TexOpts): Te
   const dis = o.dis ?? spread;
   const len = o.len ?? 0.2;
   const noi = o.noi ?? ((l: number) => 0.022 / l);
+  const outer = layers[0];
+  let apex = outer[0];
+  for (const q of outer) if (q[1] < apex[1]) apex = q;
+  const at = (layer: number, j: number): P => {
+    const l = clamp(layer, 0, nl - 1);
+    const lo = Math.floor(l);
+    const hi = Math.min(nl - 1, lo + 1);
+    const f = l - lo;
+    const i = Math.round(clamp(j, 0, N - 1));
+    return [layers[lo][i][0] * (1 - f) + layers[hi][i][0] * f, layers[lo][i][1] * (1 - f) + layers[hi][i][1] * f];
+  };
+  // A path from (layer l0, index j0) to (l1, j1), one point per contour index or per
+  // tenth of a layer, whichever is more, with the nervous wobble of the contours.
+  const trace = (l0: number, j0: number, l1: number, j1: number): P[] => {
+    const n = Math.max(2, Math.ceil(Math.max(Math.abs(j1 - j0), 10 * Math.abs(l1 - l0))));
+    const path: P[] = [];
+    for (let k = 0; k <= n; k++) {
+      const u = k / n;
+      const l = l0 + (l1 - l0) * u;
+      const j = j0 + (j1 - j0) * u;
+      if (j < 0 || j > N - 1) continue;
+      const [x, y] = at(l, j);
+      const amp = noi(clamp(l, 0, nl - 1) + 1);
+      path.push([x + amp * (vn.noise(x * 600, j * 0.5) - 0.468), y + amp * (vn.noise(y * 600, j * 0.5 + 31.7) - 0.468)]);
+    }
+    return path;
+  };
   const out: TexStroke[] = [];
+  const push = (path: P[], layer: number, mid: number, lead: boolean, right: boolean, weight: number, scale: number, brk: number) => {
+    if (path.length < 3) return;
+    const down = path[path.length - 1][1] > path[0][1];
+    // The brush lifts for a moment and comes down again further on.
+    if (path.length >= 8 && rng.chance(brk)) {
+      const a = Math.floor(path.length * rng.range(0.25, 0.7));
+      const gap = Math.max(1, Math.round(path.length * rng.range(0.06, 0.16)));
+      const w2 = weight * rng.range(0.6, 1);
+      if (a >= 3) out.push({ path: path.slice(0, a), layer, mid, lead, right, down, weight, scale });
+      if (path.length - a - gap >= 3) out.push({ path: path.slice(a + gap), layer, mid, lead: false, right, down, weight: w2, scale });
+      return;
+    }
+    out.push({ path, layer, mid, lead, right, down, weight, scale });
+  };
   for (let i = 0; i < o.n; i++) {
+    const shaded = rng.chance(0.75);
     let m0 = 0;
     let l0 = 0;
+    let q: P = [0, 0];
     let found = false;
-    for (let t = 0; t < 10 && !found; t++) {
+    for (let t = 0; t < 16 && !found; t++) {
       m0 = dis(rng);
-      if (m0 < 0.5 && rng.chance(0.7)) m0 = dis(rng);
-      l0 = rng.next() * (nl - 1);
-      const q = layers[Math.round(l0)][Math.min(N - 1, Math.floor(m0 * N))];
-      found = !o.ok || o.ok(q[0], q[1]);
+      // Shade gathers toward the shadowed edge, so shaded bunches favour the outer contours.
+      l0 = (shaded ? rng.next() ** 1.5 : rng.next()) * (nl - 1);
+      q = at(l0, m0 * (N - 1));
+      found = (t >= 12 || q[0] >= apex[0] === shaded) && (!o.ok || o.ok(q[0], q[1]));
     }
     if (!found) continue;
-    const right = m0 >= 0.5;
-    const step = rng.range(0.1, 0.24) * (rng.chance(0.5) ? 1 : -1);
-    const k = 1 + rng.int((o.per ?? 3) + 1);
-    const h0 = (0.45 + 0.55 * rng.next()) * len * (right ? 1 : 0.7);
+    const right = q[0] >= apex[0];
+    // In shade a bunch is many fibres laid close, a band of tone; in the light, a few.
+    const step = (right ? rng.range(0.07, 0.16) : rng.range(0.1, 0.24)) * (rng.chance(0.5) ? 1 : -1);
+    const k = 1 + rng.int((o.per ?? 3) + 1) + (right ? 1 + rng.int(3) : 0);
+    // On the shaded flank most bunches are of middle weight, building up the tone, and
+    // one in four is a short, near-black accent. Lengths spread evenly on a log scale,
+    // from a short flick to a long sweep, the heaviest strokes the shortest.
+    const w0 = right ? (rng.chance(0.25) ? rng.range(0.8, 1) : rng.range(0.35, 0.72)) : rng.range(0.12, 0.42);
+    const h0 = Math.exp(rng.range(Math.log(0.25), 0)) * len * (right ? 1.15 - 0.55 * w0 : 0.7);
+    let leadPath: P[] = [];
+    let leadMid = 0;
+    let leadLen = 0;
     for (let s = 0; s <= k; s++) {
       const layer = clamp(l0 + s * step * rng.range(0.7, 1.3), 0, nl - 1);
       const mid = Math.floor(clamp(m0 + rng.range(-0.012, 0.012)) * N);
-      const hlen = Math.floor(h0 * (1 - 0.16 * s) * rng.range(0.85, 1.1) * N);
-      const lo = Math.floor(layer);
-      const hi = Math.min(nl - 1, Math.ceil(layer));
-      const f = layer - lo;
-      const amp = noi(layer + 1);
-      const path: P[] = [];
-      for (let j = clamp(mid - hlen, 0, N); j < clamp(mid + hlen, 0, N); j++) {
-        const x = layers[lo][j][0] * (1 - f) + layers[hi][j][0] * f;
-        const y = layers[lo][j][1] * (1 - f) + layers[hi][j][1] * f;
-        path.push([x + amp * (vn.noise(x * 600, j * 0.5) - 0.468), y + amp * (vn.noise(y * 600, j * 0.5 + 31.7) - 0.468)]);
+      const hlen = Math.floor(h0 * (s === 0 ? 1 : rng.range(0.3, 0.95)) * N);
+      const path = trace(layer, mid - hlen, layer, mid + hlen);
+      const weight = s === 0 ? w0 : w0 * (right ? rng.range(0.5, 0.9) : rng.range(0.3, 0.8));
+      const scale = (s === 0 ? rng.range(0.9, 1.3) : rng.range(0.75, 1.15)) * (right ? 1.3 : 0.9);
+      if (s === 0) {
+        leadPath = path;
+        leadMid = mid;
+        leadLen = hlen;
       }
-      if (path.length >= 3) out.push({ path, layer, mid: mid / N, lead: s === 0, right });
+      push(path, layer, mid / N, s === 0, right, weight, scale, s === 0 ? 0.18 : 0.35);
+    }
+    if (!right || leadPath.length < 6) continue;
+    // A fork: partway down the lead a branch leaves it and drifts off across the
+    // contours, lighter than the lead and narrowing away from it.
+    if (rng.chance(0.4)) {
+      const dir = leadPath[leadPath.length - 1][1] > leadPath[0][1] ? 1 : -1;
+      const jf = leadMid + dir * leadLen * rng.range(-0.1, 0.4);
+      const flen = leadLen * rng.range(0.5, 1);
+      const dl = rng.range(0.4, 1.1) * (rng.chance(0.75) ? 1 : -1);
+      push(trace(l0, jf, l0 + dl, jf + dir * flen), l0, jf / N, false, right, w0 * rng.range(0.45, 0.8), rng.range(0.8, 1.15), 0.2);
+    }
+    // A short stroke cutting down through the bunch, across its contours.
+    if (rng.chance(0.3)) {
+      const jc = leadMid + rng.range(-0.7, 0.7) * leadLen;
+      const drift = rng.range(0.004, 0.025) * N * (rng.chance(0.5) ? 1 : -1);
+      const span = rng.range(1.2, 2.6);
+      const top = l0 - rng.range(0.3, 0.9);
+      push(trace(top, jc, top + span, jc + drift), top, jc / N, false, right, rng.range(0.3, 0.75), rng.range(0.75, 1.1), 0.15);
     }
   }
   return out;
@@ -339,7 +417,7 @@ export function paintMount(p: Painter, rng: Rng, m: Mount, form: Form, st: Mount
   // swells and thins in long waves, lighter down the lit left flank than the right.
   const lit = (t: number) => 0.62 + 0.38 * smoothstep(0.25, 0.7, t);
   p.stroke(m.layers[0], {
-    ...base, size: st.line.size * 0.7, width: st.line.width * 0.75, align: 0, noi: 0.85, wave: 26, pressMin: 0.6, dry: 0.06,
+    ...base, size: st.line.size * 0.7, width: st.line.width * 0.75, align: 0, noi: 0.85, wave: 26, pressMin: 0.6, dry: 0.06, pack: 0.66,
     taper: (t) => lit(t) * (0.45 + 0.55 * Math.sqrt(Math.sin(Math.PI * t))),
   }, rng);
   if (st.foot) {
@@ -348,33 +426,35 @@ export function paintMount(p: Painter, rng: Rng, m: Mount, form: Form, st: Mount
     }
   }
   // Texture strokes in bunches of fine characters. The brush goes in at a stroke's upper
-  // end and lifts as it runs down the flank, bearing down again where the contour turns;
-  // a lead stroke is two or three rows of close-set characters, its followers one dry
-  // row. On the lit left flank they are paler, drier and fewer.
+  // end and lifts as it runs down the flank, bearing down again where the contour turns.
+  // A stroke's weight sets everything else: a heavy one is several rows of close-set,
+  // overlapping characters, near-black, and a light one a single dry row. The heaviest
+  // go down first, so they claim their ground before the paler ones around them.
   const strokes = bunches(p.noise, rng, m.layers, {
     ...st.tex, ok: (x, y) => p.world.ownerAt(x, y) === form.id && (st.keep?.(x, y) ?? 1) > 0.3,
-  });
+  }).sort((a, b) => b.weight - a.weight);
   const ts = st.tex.size * 0.62;
   const [lo, hi] = st.tex.tone;
   const feetAt: P[] = [];
   for (const t of strokes) {
-    const lit = t.right ? 1 : 0.7;
-    const tone = Math.min(1, lit * (t.lead ? rng.range(lo + 0.55 * (hi - lo), hi) : rng.range(lo, lo + 0.6 * (hi - lo))));
+    const w = t.weight;
+    const size = ts * t.scale;
+    const tone = Math.min(1, (lo + (hi - lo) * w) * (t.right ? 1 : 0.8) * rng.range(0.92, 1.05));
     const turn = turning(t.path);
-    const down = t.right ? (u: number) => u : (u: number) => 1 - u;
+    const down = t.down ? (u: number) => u : (u: number) => 1 - u;
     p.stroke(t.path, {
-      ...base, size: ts, tone, owner: form.id,
-      dry: t.lead ? 0.06 : rng.range(0.14, 0.3) + (t.right ? 0 : 0.12),
+      ...base, size, tone, owner: form.id,
+      // A loaded brush never skips; any dryness at all leaves a quarter of the stroke bare.
+      dry: w > 0.7 ? 0 : 0.42 * (1 - w) ** 1.5 + (t.right ? 0 : 0.1),
       pressMin: 0.45, noi: 0.3, wave: 24,
-      width: t.lead ? ts * rng.range(1.8, 2.8) : undefined,
-      pack: t.lead ? 0.78 : 1,
+      width: size * (t.right ? 1 + 2.2 * w : 0.8 + 0.6 * w),
+      pack: 1 - 0.55 * w,
       taper: (u) => {
         const v = down(u);
-        return Math.min(1, 7 * v, 9 * (1 - v)) * (1 - 0.6 * v) * (0.72 + 0.5 * turn(u));
+        return Math.min(1, 4 * v, 3 * (1 - v)) * (1 - 0.45 * v) * (0.72 + 0.5 * turn(u));
       },
     }, rng);
-    if (t.lead && t.right) feetAt.push(t.path[t.path.length - 1]);
-    if (t.lead && !t.right) feetAt.push(t.path[0]);
+    if (t.lead) feetAt.push(t.down ? t.path[t.path.length - 1] : t.path[0]);
     // The shading under them is broad and thin, a tone rather than a streak.
     if (st.shade && t.layer <= (st.shade.maxLayer ?? Infinity) && rng.chance(st.shade.share * (t.right ? (t.lead ? 2.2 : 1.2) : 0.3))) {
       p.wash(t.path, Ch.Ink, st.shade.amount * 0.55 * rng.range(0.6, 1.2), st.shade.radius * 1.8, st.depth, form.id);
