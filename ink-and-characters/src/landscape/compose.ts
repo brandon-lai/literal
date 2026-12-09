@@ -269,7 +269,12 @@ function layout(world: World, vn: ValueNoise, r: Rng): Layout {
   for (let i = 1; i < L0.length; i++) if (L0[i][1] < L0[apexI][1]) apexI = i;
   const apexY = L0[apexI][1];
   const apexX = L0[apexI][0];
-  const summit = hill(world, 'summit', sm, D.summit, sunk(vn, sm, mistFade(vn, 0.74, 0.86, 1.3)), {
+  // The mist takes each form at its own height, and across the summit its line tilts,
+  // so the band never runs level through the massif.
+  const mistY = r.range(0.7, 0.79);
+  const tilt = r.range(-0.12, 0.12);
+  const smMist = mistFade(vn, mistY, mistY + 0.12, 1.3, 1.3);
+  const summit = hill(world, 'summit', sm, D.summit, sunk(vn, sm, (x, y) => smMist(x, y + tilt * (x - sm.cx))), {
     top: apexY, bottom: sm.base, rock: 0.5, earth: 0.45, ink: 0.08,
   });
 
@@ -338,7 +343,8 @@ function layout(world: World, vn: ValueNoise, r: Rng): Layout {
       layers: 8, reso: 60, pow: 1.1, amp: 0.6, apex: out * r.range(-0.1, 0.25), skirt: 0.06,
     });
     for (let step = 0; step < 24 && hidesFalls(m); step++) m = shifted(m, out * 0.01);
-    return hill(world, `shoulder-${j}`, m, D.shoulder + 0.01 * j, sunk(vn, m, mistFade(vn, o.base - 0.08, o.base + 0.02, 2.2 + j * 0.9, 1.6)), {
+    const y0 = o.base - r.range(0.05, 0.14);
+    return hill(world, `shoulder-${j}`, m, D.shoulder + 0.01 * j, sunk(vn, m, mistFade(vn, y0, y0 + 0.1, 2.2 + j * 0.9, 1.6)), {
       top: o.base - o.hei, bottom: o.base, rock: 0.45, earth: 0.45, ink: 0.06,
     });
   });
