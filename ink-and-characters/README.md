@@ -170,7 +170,7 @@ The unit tests ([`tests/`](tests/)) compose 24 seeds and check that:
 
 The images in this README, the OG card, the still shown without WebGL and the index page's thumbnail are made from those captures: run `GPU=1 PALETTE=c node tools/gate.mjs frames,docs <base-url> <out>`, then `python3 tools/docs_images.py <out>` (it needs Pillow and the WenKai TC font file).
 
-Results on the redrawn painting in the blue-green palette, checked on the live site (the deploy of `f51090e`). Every check passes, 133 of 133, and the unit tests pass, 151 of 151.
+Results on the redrawn painting in the blue-green palette, checked on the live site. The full gate passed on the deploy of `f51090e`, 133 of 133. After the fixes for a stall at the start of the take and for missing slips, the checks they touch (`stall`, `fps`, `slips`, `hashes`, `input` and `network`) passed again on the deploy of `b1d6c43`, 72 of 72, and the unit tests pass, 199 of 199.
 
 | PRD criterion | Result |
 | --- | --- |
@@ -178,7 +178,9 @@ Results on the redrawn painting in the blue-green palette, checked on the live s
 | Every glyph crisp at maximum zoom and in its row | 23 parts captured at 256×, all crisp. The row test passes on 24 seeds. |
 | No visible grid | The structure-factor test above, and captures at 1×, 4× and 16×. |
 | Record mode identical on every run | 13 times match across two launches, and a cold `?t=9` load matches. |
-| 60 fps at 1080×1920 during the zoom | The whole 20-second take with a 1080×1920 buffer on a 2× screen, on the real GPU: 1,200 frames, median 16.7 ms, p95 16.7 ms, worst 33.4 ms, and one dropped frame, at about 15.9 s. Timed on a 20 W adapter at 60% battery, with Low Power Mode off. |
+| 60 fps at 1080×1920 during the zoom | The whole 20-second take with a 1080×1920 buffer on a 2× screen, on the real GPU: 1,202 frames, median 16.7 ms, p95 16.7 ms, worst 16.8 ms, and no dropped frames. In record mode, three fresh launches timed every frame from 0.8 s after the page opened to the end of the take, 1,261 in each, and none took over 20 ms (worst 16.8 ms). Timed on a 20 W adapter at 61% battery, with Low Power Mode off. |
+
+On hover with a real mouse, and on a phone with a 120 ms tap, every character that can be seen at full view (36 on each of two seeds) opens its slip.
 
 ## Tested
 
