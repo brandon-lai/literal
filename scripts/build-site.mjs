@@ -5,7 +5,10 @@
 import { execSync } from 'node:child_process';
 import { cpSync, existsSync, rmSync } from 'node:fs';
 
-const DEMOS = [{ dir: 'ink-and-characters', path: 'ink' }];
+const DEMOS = [
+  { dir: 'ink-and-characters', path: 'ink' },
+  { dir: 'ascii-abyss', path: 'abyss' },
+];
 
 rmSync('dist', { recursive: true, force: true });
 cpSync('site', 'dist', { recursive: true });
