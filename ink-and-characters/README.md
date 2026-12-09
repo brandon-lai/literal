@@ -5,8 +5,8 @@ A shan shui (山水, "mountain-water") ink landscape in which every line is draw
 **Live:** [literalart.vercel.app/ink](https://literalart.vercel.app/ink/)
 
 <p>
-<img src="docs/painting.jpg" width="49%" alt="The whole painting, the last frame of record mode: a tall landscape on cream paper. A pale main peak rises behind mist, with fainter ranges either side. A waterfall drops from it toward a river. Dark rocks and pines stand in the foreground, a small boat sits on the water, and a two-column inscription with a small red seal is at the top right. Every mark is a small Chinese character.">
-<img src="docs/cover-shan.png" width="49%" alt="The frame at 13 seconds, the suggested Reel cover: one large black 山 fills the middle of the frame, with smaller grey 山 and 嶺 around it and faint paper fibres behind.">
+<img src="docs/painting.jpg" width="49%" alt="The whole painting, the last frame of record mode, in the blue-green palette: a tall landscape on cream paper. A dark main peak with a narrow white waterfall rises above mist, with two lower peaks to its left and pale blue-grey ranges behind. Below are low islands on open water, a pavilion on a ledge, a small boat with a fisherman, and pines on rocks in the foreground. A two-column inscription and a small red seal are at the top right. Every line is drawn in small Chinese characters over soft washes.">
+<img src="docs/cover-shan.png" width="49%" alt="The frame at 13 seconds, the suggested Reel cover: several dozen bold black 山 characters in loose diagonal rows fill the frame, over paler grey 山 on a grey wash.">
 </p>
 
 ## Run it
@@ -27,7 +27,7 @@ The page loads nothing but its own files: the font subset, the two glyph texture
 | `?frame=reel` | A drawing buffer of exactly 1080×1920, shown at 1080/devicePixelRatio CSS pixels: 540×960 on a 2× display, so a screen recording is 1:1. Works with or without `?record=1`. |
 | `?seed=…` | Any string. The same seed always paints the same picture. New painting puts its seed in the address. |
 | `?t=…` | Draws that exact time and stops. In record mode, it's the time in the take. |
-| `?palette=a`, `b` or `c` | The washes' pigments: `a` is ink alone (水墨), `b` light colour (淺絳) and `c` blue-green (青綠), azurite on the peaks and malachite below. `c` is the default. |
+| `?palette=a`, `b` or `c` | The washes' pigments: `a` is ink alone (水墨), `b` light colour (淺絳) and `c` blue-green (青綠), azurite on the peaks and malachite below. `c` is the default, and the images here are in it. Brandon is still choosing between the three, so all three stay. |
 | `?wash=0` | The characters alone on bare paper, with no washes. |
 
 For frame comparisons, `window.__ink.renderAt(t)` draws time `t` and returns `1080x1920:<hash>` of the pixels; `?record=1&frame=reel&t=13` and `renderAt(13)` hash the same. The other hooks (`hash`, `cam`, `setCam`, `sequenceCam`, `pickAt`, `poseOf`, `info`) are listed in [`src/main.ts`](src/main.ts).
@@ -49,7 +49,7 @@ The slip shows the character, its meaning, its pinyin and jyutping, and the part
 
 `?record=1` plays this take, from PRD page 4. Every frame is a function of the seed and the time in the take, and nothing else.
 
-<img src="docs/sequence.jpg" alt="Ten frames from the 20-second take, left to right and top to bottom. 1 s: the far ranges blooming in. 2.5 s: most of the painting inked. 5 s: the full painting. 9 s: zooming toward the peak. 11 s: the peak's 山 characters large. 13 s: one 山 fills the frame. 15 s: the cliff of 山, 峰 and 岩 beside the falls. 17 s: 舟 with 人 above it, on water of 水, 波 and 流. 18.5 s: pulling back over the river. 20 s: the full painting with the seal.">
+<img src="docs/sequence.jpg" alt="Ten frames from the 20-second take, left to right and top to bottom. 1 s: the far ranges and the first strokes of the peak blooming in on bare paper. 2.5 s: most of the painting inked. 5 s: the full painting. 9 s: zooming toward the peak and its falls. 11 s: the shaded rock beside the falls, dense with small 山. 13 s: a field of bold black 山 fills the frame. 15 s: the falls up close, a white channel of 瀑 and 泉 between dark rock. 17 s: the boat of 舟 with the fisherman of 人 aboard, on open water. 18.5 s: pulling back over the islands. 20 s: the full painting with the seal.">
 
 | Time | What happens |
 | --- | --- |
@@ -122,11 +122,11 @@ The waterfall is the one deliberate exception. Its 瀑 and 泉 deepen as they gr
 ## Up close
 
 <p>
-<img src="docs/max-zoom.jpg" width="49%" alt="Twelve crops at the maximum zoom of 64×: 山 on the main peak, 嶺 among 山, 岩 beside the falls, 瀑, 泉 in the pool, 波 and 流 on the river, 霧, 雲, 松, 亭 above a ledge of 岩, 舟 with 人 above it, and the red 賴 seal in its border. Every character has clean corners and open counters.">
-<img src="docs/slip.jpg" width="49%" alt="The painting zoomed in on the pavilion. The 亭 under the pointer is tinted red, and a paper slip beside it reads: 亭, pavilion, Mandarin tíng, Cantonese ting4, Pavilion. Around it are rocks of 岩, 石 and 崖, pines of 松 and 木, and pale mist of 霧 and 煙.">
+<img src="docs/max-zoom.jpg" width="49%" alt="Twelve close-ups, each zoomed until its character is about half the tile, with 山 at the maximum of 256×: bold black 山 on the shaded flank, 嶺 among 山, 岩 with 山 and 峰 beside the falls, 瀑 and 泉 on the falls, 泉 lower down, 波 and 流 on the river, faint 霧 over a green wash, faint 雲, 松 among 木, two 亭 of the pavilion, 舟 on the hull with the fisherman's 人 above, and the red 賴 seal in its border under the inscription. Every character has clean corners and open counters.">
+<img src="docs/slip.jpg" width="49%" alt="The painting zoomed in on the pavilion. The 亭 under the pointer is tinted red, and a paper slip beside it reads: 亭, pavilion, Mandarin tíng, Cantonese ting4, Pavilion. The pavilion's roof is drawn in 亭 and its posts in 屋 and 亭, on a ledge of 岩 and 石 over a pale green wash.">
 </p>
 
-<img src="docs/page.jpg" alt="The page on a laptop: the painting hangs on a dark wall. Beside it, a wall label reads Ink and Characters, ink on paper, 7,212 characters, then: every mark in this landscape is a Chinese character for what it shows. A row of round tool buttons sits under the painting.">
+<img src="docs/page.jpg" alt="The page on a laptop: the painting hangs on a dark wall. Beside it, a wall label reads Ink and Characters, ink and mineral colour on paper, 116,760 characters, then: every line in this landscape is drawn in Chinese characters for what it shows, 山 for the peaks, 水 for the river, 松 for the pines, and only the soft washes beneath them are plain colour. A row of tool buttons sits under the painting.">
 
 ## Tests
 
@@ -162,6 +162,9 @@ The unit tests ([`tests/`](tests/)) compose 24 seeds and check that:
 | `input` | Drag, wheel, double-click, hover, the slip, Escape, the keyboard, the toolbar, About, pause, New painting with Back and Forward (and Back pressed while one is still being painted), and on a touch phone tap, pinch, double-tap and one-finger pan. |
 | `layout` | At 320 pixels wide, at 400% zoom (320×256), on a landscape phone (844×390), on a tablet and a desktop, and with 20, 24 and 32 px default text: About never scrolls sideways or cuts a line off, the dictionary scrolls in its own box and by keyboard, the label is whole and clear of the painting, and the painting gives up room only as far as the label needs at the page's full width. |
 | `network` | Every request stays on the page's own origin. |
+| `docs` | Not a check, and not part of `all`: the captures behind the images in this README (the page, the slip and the twelve close-ups). |
+
+The images in this README, the OG card, the still shown without WebGL and the index page's thumbnail are made from those captures: run `GPU=1 PALETTE=c node tools/gate.mjs frames,docs <base-url> <out>`, then `python3 tools/docs_images.py <out>` (it needs Pillow and the WenKai TC font file).
 
 Results on the redrawn painting, from the local build in the blue-green palette. Every check except `fps` passes. The live site is checked again after the deploy.
 
@@ -210,7 +213,7 @@ From the PRD's playbook:
 
 - **Washes.** The PRD's shared rules say every mark is a character, with no wash or gradient underneath doing the work. Brandon relaxed that for this painting: soft washes may lie under the characters, as long as the characters still carry the drawing. They do: `?wash=0` shows the characters alone, and the painting still reads.
 - **The waterfall.** The PRD asks for near-white characters on dark rock. Every character here is ink on paper, so a white one would not show. The falls are pale 瀑 and 泉 streaming down a channel of bare paper, against the dark rock beside them.
-- **The falls deepen up close.** The PRD asks for no change in overall tone along the zoom. The falls are the one exception: their characters darken as the camera closes in, so 瀑 and 泉 read as words up close while the falls stay bright at full view. Their 1% square goes from 0.045 to 0.065 ink, and its largest step is about 16%. Everywhere else stays within 4% per step.
+- **The falls deepen up close.** The PRD asks for no change in overall tone along the zoom. The falls are the one exception: their characters darken as the camera closes in, so 瀑 and 泉 read as words up close while the falls stay bright at full view. Their 1% square goes from 0.030 to 0.043 ink, and its largest step is 9.5%. Everywhere else stays within 4% per step.
 - **The main peak** is made of the mountain row, not the near-cliff row, as described under [The dictionary](#the-dictionary).
 - **Forms, not raster layers.** PRD step 1 suggests a mask, an ink-density map and a stroke-direction field per layer, with noise-based ridgelines. Here each form is a shape whose outline, texture strokes and wash are placed along brush paths directly. That gives the same three things, where the ink goes, how dark it is and which way it runs, with more control over silhouettes and empty paper.
 - **The seal** sits at the top right, under the inscription, where a painter's seal follows the inscription. The PRD only says "in a corner".

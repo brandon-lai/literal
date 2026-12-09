@@ -450,7 +450,7 @@ async function frames() {
   mkdirSync(join(OUT, 'frames'), { recursive: true });
   const b = await launch({ width: 1080, height: 1920 });
   try {
-    await b.goto(url('?frame=reel&record=1'));
+    await b.goto(url(`?frame=reel&record=1${process.env.PALETTE ? `&palette=${process.env.PALETTE}` : ''}`));
     for (const t of BEATS) {
       await b.eval(`__ink.renderAt(${t})`);
       await b.shot(join(OUT, 'frames', `t${String(t.toFixed(1)).padStart(4, '0')}.png`));
@@ -579,6 +579,148 @@ async function zoom() {
     check(`zoom: captured every part at maximum zoom${missing.length ? `, but not ${missing.join(', ')}` : ''}`, missing.length === 0, index.map((i) => `${i.part} ${i.char} ${i.emPx}px`).join('; '));
   } finally {
     await b.close();
+  }
+}
+
+// The README's pictures, on the record seed in the default palette (or ?palette=$PALETTE):
+// the page as a visitor first sees it, the slip over the pavilion's 亭 under a real pointer,
+// and twelve close-ups, each zoomed until its character is about half the crop across, never
+// past MAX_ZOOM. tools/docs_images.py turns these and the `frames` captures into docs/ and the
+// share images. At a pixel ratio of 2, headless Chrome on macOS can hang capturing a whole
+// zoomed-in viewport, so the page and the slip are taken in two halves.
+async function docs() {
+  const dir = join(OUT, 'docs');
+  mkdirSync(dir, { recursive: true });
+  const pal = process.env.PALETTE ? `&palette=${process.env.PALETTE}` : '';
+  const halves = async (b, name) => {
+    await b.shot(join(dir, `${name}-top.png`), { x: 0, y: 0, width: 1440, height: 450 });
+    await b.shot(join(dir, `${name}-bottom.png`), { x: 0, y: 450, width: 1440, height: 450 });
+  };
+  const b = await launch({ width: 1440, height: 900, dpr: 2 });
+  try {
+    await gpuCheck(b, 'docs');
+    await b.goto(url(`?seed=heron${pal}`));
+    await sleep(8000);
+    await halves(b, 'page');
+    check('docs: the page', true);
+
+    // The pavilion's largest 亭, left of centre so the slip has room, about 40 px across.
+    const t = await b.eval(`(() => {
+      const gs = __ink.drawn();
+      let k = -1;
+      gs.forEach((g, i) => { if (g.part === 'pavilion' && g.char === '亭' && (k < 0 || g.size > gs[k].size)) k = i; });
+      const g = gs[k], w = Math.max(${1 / MAX_ZOOM}, (g.size * __ink.info().fit) / 40);
+      __ink.setCam({ x: g.x + w * 0.12, y: g.y, w });
+      return { x: g.x, y: g.y };
+    })()`);
+    await sleep(400);
+    const p = await screenOf(b, t.x, t.y);
+    for (let i = 1; i <= 8; i++) await b.mouse('mouseMoved', p.x - 40 + i * 5, p.y - 20 + i * 2.5);
+    await sleep(600);
+    const card = await cardState(b);
+    check('docs: the slip over 亭', card.shown && card.glyph === '亭', `${card.glyph} ${card.meaning} · ${card.pinyin} · ${card.jyutping}`);
+    await halves(b, 'slip');
+  } finally {
+    await b.close();
+  }
+
+  // The close-ups, with time frozen so drifting mist and cloud stay where they were picked.
+  const c = await launch({ width: 1440, height: 900, dpr: 2, reduced: true });
+  try {
+    await c.goto(url(`?seed=heron${pal}`));
+    await sleep(800);
+    const picks = await c.eval(`(() => {
+      for (const el of document.querySelectorAll('.rail, .wall-label')) el.style.visibility = 'hidden';
+      const gs = __ink.drawn(), poses = gs.map((g, i) => __ink.poseOf(i));
+      const CELL = 0.004, cells = new Map();
+      poses.forEach((p, i) => {
+        if (p.alpha <= 0.6) return;
+        const key = Math.floor(p.x / CELL) + ',' + Math.floor(p.y / CELL);
+        cells.set(key, (cells.get(key) ?? 0) + gs[i].tone * gs[i].size);
+      });
+      const crowd = (p) => {
+        let n = 0;
+        for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) n += cells.get((Math.floor(p.x / CELL) + dx) + ',' + (Math.floor(p.y / CELL) + dy)) ?? 0;
+        return n;
+      };
+      // Of the darkest fifth of a part's characters, the one with the least ink crossing it.
+      // Mist and cloud are written in the paper's colour, so they only show over a form behind
+      // them; take theirs where the depth texture says something is there.
+      const occ = __ink.scene().occ;
+      const behind = (x, y) => {
+        const u = Math.min(occ.w - 1, Math.max(0, Math.round(x * occ.w - 0.5)));
+        const v = Math.min(occ.h - 1, Math.max(0, Math.round((y / ${H}) * occ.h - 0.5)));
+        return occ.data[v * occ.w + u] / 255;
+      };
+      const best = (part, ch, min, over = 0) => {
+        // The character shown now: the river's shimmer through 水 波 流 is frozen part-way.
+        const tones = gs.filter((g, i) => g.part === part && poses[i].char === ch).map((g) => g.tone).sort((a, b) => a - b);
+        const floor = Math.max(min, tones[Math.floor(tones.length * 0.8)] ?? 0);
+        let k = -1, low = Infinity;
+        gs.forEach((g, i) => {
+          if (g.part !== part || poses[i].char !== ch || g.tone < floor || poses[i].alpha <= 0.6) return;
+          if (over && behind(poses[i].x, poses[i].y) < over) return;
+          const v = crowd(poses[i]) / (g.size * (0.4 + g.tone));
+          if (v < low) { low = v; k = i; }
+        });
+        return k < 0 ? null : { x: poses[k].x, y: poses[k].y, size: gs[k].size, char: ch };
+      };
+      // The boat: the 舟 on the hull's top edge under the fisherman, framed a little high so
+      // his feet show. The median of his 人 leaves out the rod and line.
+      const fxs = [];
+      let top = Infinity;
+      gs.forEach((g, i) => {
+        if (g.part === 'fisherman') fxs.push(poses[i].x);
+        if (g.part === 'boat' && g.char === '舟') top = Math.min(top, poses[i].y);
+      });
+      const mid = (a) => a.sort((p, q) => p - q)[a.length >> 1];
+      const fx = mid(fxs);
+      let zhou = null, near = Infinity;
+      gs.forEach((g, i) => {
+        if (g.part !== 'boat' || g.char !== '舟' || poses[i].alpha <= 0.6) return;
+        const d = Math.hypot(poses[i].x - fx, (poses[i].y - top) * 2);
+        if (d < near) { near = d; zhou = { x: poses[i].x, y: poses[i].y - g.size * 0.15, size: g.size, char: '舟' }; }
+      });
+      const L = __ink.scene().landmarks;
+      return [
+        ['shan', { x: L.hero.x, y: L.hero.y, size: L.hero.size, char: '山' }],
+        ['ling', best('main-peak', '嶺', 0.5)],
+        ['yan', best('waterfall-rock', '岩', 0.5)],
+        ['pu', best('waterfall', '瀑', 0)],
+        ['quan', best('waterfall', '泉', 0)],
+        ['bo', best('river', '波', 0)],
+        ['wu', best('mist', '霧', 0, 0.05)],
+        ['yun', best('cloud', '雲', 0, 0.05)],
+        ['song', best('pine', '松', 0.5)],
+        ['ting', best('pavilion', '亭', 0)],
+        ['zhou', zhou],
+        ['seal', { x: L.seal.x, y: L.seal.y, size: L.seal.size * 1.15, char: '賴' }],
+      ];
+    })()`);
+    const S = 320;
+    const index = [];
+    for (const [name, g] of picks) {
+      if (!g) {
+        check(`docs: close-up ${name}`, false, 'nothing to pick');
+        continue;
+      }
+      const w = await c.eval(`(() => {
+        const w = Math.min(1, Math.max(${1 / MAX_ZOOM}, (${g.size} * __ink.info().fit) / ${S * 0.48}));
+        __ink.setCam({ x: ${g.x}, y: ${g.y}, w });
+        return __ink.cam().w;
+      })()`);
+      await sleep(250);
+      const at = await screenOf(c, g.x, g.y);
+      const v = await c.eval(`(() => { const r = document.querySelector('#ink').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
+      const x = Math.max(v.x, Math.min(v.x + v.w - S, at.x - S / 2));
+      const y = Math.max(v.y, Math.min(v.y + v.h - S, at.y - S / 2));
+      await c.shot(join(dir, `close-${name}.png`), { x, y, width: S, height: S });
+      index.push({ name, char: g.char, zoom: Math.round(1 / w) });
+    }
+    writeFileSync(join(dir, 'close.json'), JSON.stringify(index, null, 2));
+    check('docs: twelve close-ups', index.length === 12, index.map((i) => `${i.char} ${i.zoom}x`).join(', '));
+  } finally {
+    await c.close();
   }
 }
 
@@ -1361,9 +1503,9 @@ async function network() {
 
 // ------------------------------------------------------------------ run
 
-const CHECKS = { hashes, fps, reel, frames, zoom, tone, grid, seeds, input, layout, network, stills };
+const CHECKS = { hashes, fps, reel, frames, zoom, tone, grid, seeds, input, layout, network, stills, docs };
 mkdirSync(OUT, { recursive: true });
-const run = CHECK === 'all' ? Object.keys(CHECKS) : CHECK.split(',');
+const run = CHECK === 'all' ? Object.keys(CHECKS).filter((k) => k !== 'docs') : CHECK.split(',');
 for (const name of run) {
   if (!CHECKS[name]) {
     console.error(`unknown check "${name}"; try one of: ${Object.keys(CHECKS).join(', ')}, all`);

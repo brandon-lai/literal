@@ -47,7 +47,7 @@ export const WASHES = {
 } as const satisfies Record<string, WashPalette>;
 
 export type WashKey = keyof typeof WASHES;
-/** Provisional until Brandon picks; ?palette=a and ?palette=b switch to the others. */
+/** C ships as the default while Brandon chooses; ?palette=a and ?palette=b switch to the others. */
 export const DEFAULT_WASH: WashKey = 'c';
 
 /** A pigment as the filter it applies to the paper: its colour over the paper's, per channel. */

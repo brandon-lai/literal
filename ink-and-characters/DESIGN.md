@@ -254,7 +254,7 @@ a line or an edge. Three palettes share one drawing and switch with `?palette=`
   ochre `#c49a5a` at their feet, and a cool `#4f8a86` for distance, water and needles, after
   *A Thousand Li of Rivers and Mountains*.
 
-C is the default for now, until Brandon picks one. Every palette shares the warm ink wash
+C ships as the default while Brandon chooses between them. Every palette shares the warm ink wash
 `#3b3936`. Each pigment glazes: it multiplies over the paper and the washes under it, the
 way thin watercolour does. The wall label's medium line follows the palette, for example
 "Ink and mineral colour on paper" for C, and `?wash=0` shows the characters alone.
