@@ -26,9 +26,16 @@ import { World, type Fill, type Form } from './world';
 export { H, rowOf, SHIMMER };
 
 /** Em size of the 山 in the patch the record sequence lands on. */
-const PATCH_SIZE = 0.0017;
-/** Radius of that patch, inside which the peak is all but entirely 山. */
-const PATCH_R = 0.024;
+const PATCH_SIZE = 0.0014;
+/** Widths the held view may take, in those 山, smallest first. */
+const FRAMES = [5.5, 6, 6.5];
+/**
+ * Radius of that patch, inside which nothing but its own 山 is set: room for the widest
+ * held view upright (the reel, a phone) or on its side (a desktop window), centred up to
+ * a character from the patch's centre, with half a character to spare at its corners.
+ * Any larger, and at full view it shows as a paler disc in the darkest rock.
+ */
+const PATCH_R = Math.hypot((FRAMES[2] * 16) / 9 / 2 + 1.5, FRAMES[2] / 2 + 1.5) * PATCH_SIZE;
 
 /** Depths, from 0 (farthest) to 1 (nearest). */
 const D = {
@@ -574,7 +581,7 @@ const mountainRow = rowOf('mountain');
 function peakChars(hero: P): MountStyle['chars'] {
   return (rng, x, y) => {
     const d = Math.hypot(x - hero[0], y - hero[1]);
-    const share = d < PATCH_R * 1.2 ? 0.97 : d < 0.07 ? 0.92 : 0.62;
+    const share = d < PATCH_R * 2.4 ? 0.97 : d < 0.07 ? 0.92 : 0.62;
     return rng.next() < share ? mountainRow[0] : mountainRow[1 + rng.int(mountainRow.length - 1)];
   };
 }
@@ -608,7 +615,7 @@ function heroSpot(world: World, L: Layout, r: Rng): HeroSpot {
   let best = { s: -Infinity, x: edgeAt(y0 + 0.08) + 0.04, y: y0 + 0.08 };
   for (let y = y0 + 0.03; y <= 0.68; y += 0.003) {
     const edge = edgeAt(y);
-    for (let x = edge + 0.012; x < Math.min(1, edge + 0.12); x += 0.003) {
+    for (let x = edge + PATCH_R * 1.35; x < Math.min(1, edge + 0.12); x += 0.003) {
       if (world.ownerAt(x, y) !== id || L.summit.keep(x, y) < 0.98) continue;
       let clear = 0.044;
       search: for (const rad of rings) {
@@ -623,7 +630,7 @@ function heroSpot(world: World, L: Layout, r: Rng): HeroSpot {
         }
       }
       // Room for the patch, then near the water rather than out on the flank, and high.
-      const s = Math.min(clear, PATCH_R + 0.006) - 0.3 * Math.max(0, x - edge - 0.05) - 0.04 * Math.max(0, y - y0 - 0.12) + 0.002 * r.next();
+      const s = Math.min(clear, PATCH_R * 1.35 + 0.006) - 0.3 * Math.max(0, x - edge - 0.05) - 0.04 * Math.max(0, y - y0 - 0.12) + 0.002 * r.next();
       if (s > best.s) best = { s, x, y };
     }
   }
@@ -652,11 +659,31 @@ function heroSpot(world: World, L: Layout, r: Rng): HeroSpot {
 }
 
 /**
- * The patch the zoom lands on: the darkest rock on the flank, a knot of heavy texture
- * strokes laid with the contour and a few across it, set in 山 a little larger than the
- * rest of the peak's texture and close enough to fill the frame at the end of the zoom.
+ * Distance from the patch's centre in units of its edge, which wanders between 1 and 1.3
+ * of PATCH_R so the patch has no clean outline: below 1 is inside it.
  */
-function paintHeroPatch(p: Painter, r: Rng, spot: HeroSpot, form: Form): void {
+function patchEdge(noise: ValueNoise, spot: HeroSpot): (x: number, y: number) => number {
+  return (x, y) => {
+    const dx = x - spot.x;
+    const dy = y - spot.y;
+    const d = Math.hypot(dx, dy) / PATCH_R;
+    if (d > 2) return d;
+    const a = Math.atan2(dy, dx);
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    const rag = 0.2 * clamp(noise.noise(3 + 1.4 * c, 3 + 1.4 * s, spot.x * 97) / 0.936) + 0.1 * clamp(noise.noise(7 + 4 * c, 7 + 4 * s, spot.y * 89) / 0.936);
+    return d / (1 + rag);
+  };
+}
+
+/**
+ * The patch the zoom lands on, on the shaded flank: rows of 山 laid with the contour and a
+ * stroke or two across them, packed as close as 山 can stand and still be read one by
+ * one. At full view the patch is then nearly as dark as the rock around it, and at the
+ * end of the zoom it fills the frame. Each row ends at its own distance past the patch's
+ * ragged edge, among the first of the flank's own strokes.
+ */
+function paintHeroPatch(p: Painter, r: Rng, spot: HeroSpot, form: Form, edge: (x: number, y: number) => number): void {
   const { x, y, ux, uy } = spot;
   // Across the contour, pointing down the slope.
   const nx = uy > 0 ? uy : -uy;
@@ -669,7 +696,9 @@ function paintHeroPatch(p: Painter, r: Rng, spot: HeroSpot, form: Form): void {
   // as close as the glyph is wide, but one above another they never touch, which would
   // read as 出.
   const start = p.glyphs.length;
+  let reach = 1;
   const fits = (gx: number, gy: number, size: number) => {
+    if (edge(gx, gy) > reach) return false;
     for (let i = start; i < p.glyphs.length; i++) {
       const g = p.glyphs[i];
       const m = (size + g.size) / 2;
@@ -677,69 +706,83 @@ function paintHeroPatch(p: Painter, r: Rng, spot: HeroSpot, form: Form): void {
     }
     return true;
   };
+  // Rows 0.88 em apart, which 山 clear at any of the angles the rows take.
+  const pack = 1.1;
+  const pitch = 0.8 * pack;
   const base: Stroke = {
     element: 'mountain', part: 'main-peak', depth: D.summit, chars, owner: form.id, blur: 0.05,
-    size: PATCH_SIZE, tone: 1, pressMin: 0.85, noi: 0.3, wave: 12, pack: 1, fits,
+    size: PATCH_SIZE, tone: 1, pressMin: 0.85, noi: 0.3, wave: 12, pack, spacing: 0.8, fits,
   };
-  // Long strokes with the contour, mostly two rows each with a little clear paper between
-  // them, so up close they read as lines of 山 and from further off as a tone as deep as
-  // the strokes around them. Each is turned and bent a little its own way, so they
-  // converge and part, and some break where the brush runs dry.
-  let v = -PATCH_R * 1.05 + r.range(0, 0.002);
-  while (v < PATCH_R * 1.05) {
-    const core = Math.max(0, 1 - Math.abs(v) / PATCH_R);
-    const len = r.range(0.75, 1.1) * PATCH_R * (1.65 + 0.6 * core);
-    const u0 = r.range(-0.25, 0.25) * PATCH_R - len / 2;
-    const turn = r.range(-0.09, 0.09);
-    const bend = r.range(-5, 5);
-    const path: P[] = [];
-    for (let i = 0; i <= 18; i++) {
-      const t = (len * i) / 18;
-      const c = t - len / 2;
-      path.push(at(u0 + t * Math.cos(turn), v + t * Math.sin(turn) + bend * (c * c - (len * len) / 4) * 0.5));
-    }
-    if (r.chance(0.5)) path.reverse();
-    const rows = core > 0.15 && r.chance(0.8) ? 2 : 1;
-    p.stroke(path, {
-      ...base, size: PATCH_SIZE * r.range(0.92, 1.08), tone: r.chance(0.7) ? r.range(0.85, 1) : r.range(0.55, 0.75),
-      width: rows * PATCH_SIZE, dry: r.chance(0.35) ? r.range(0.05, 0.2) : 0,
-      taper: (t) => Math.min(1, 5 * t, 4 * (1 - t)),
-    }, r);
-    v += PATCH_SIZE * (rows * 0.95 + r.range(0.25, 0.6));
-  }
-  // A few strokes down the slope, across the others.
-  const n = 2 + r.int(2);
+  // A stroke or two down the slope go first, so the rows part around them.
+  const n = 1 + r.int(2);
   for (let k = 0; k < n; k++) {
     const u = r.range(-0.6, 0.6) * PATCH_R;
-    const len = r.range(0.7, 1.2) * PATCH_R;
-    const v0 = r.range(-0.5, 0) * PATCH_R;
+    const len = r.range(1.2, 2) * PATCH_R;
+    const v0 = r.range(-1, -0.3) * PATCH_R;
     const lean = r.range(-0.35, 0.35);
     const path: P[] = [];
     for (let i = 0; i <= 12; i++) {
       const t = (len * i) / 12;
       path.push(at(u + lean * t, v0 + t));
     }
+    reach = r.range(1, 1.2);
+    const sz = PATCH_SIZE * r.range(0.9, 1.05);
     p.stroke(path, {
-      ...base, size: PATCH_SIZE * r.range(0.85, 1.05), tone: r.range(0.78, 0.95), width: (1 + r.int(2)) * PATCH_SIZE,
+      ...base, size: sz, tone: r.range(0.8, 0.95), width: (1 + r.int(2)) * pitch * sz,
       taper: (t) => Math.min(1, 6 * t, 3 * (1 - t)),
     }, r);
   }
-  // Nothing smaller crowds in between: the held view shows the patch alone.
-  p.hold(x, y, PATCH_R * 0.75);
+  // Then the rows, in bands of one to three with hardly any paper between them. Each band
+  // is turned and bent a little its own way, so they converge and part, and some break
+  // where the brush runs dry.
+  const ext = PATCH_R * 1.6;
+  const bandOf = () => (r.chance(0.45) ? 2 : r.chance(0.55) ? 1 : 3);
+  let rows = bandOf();
+  let v = -ext + r.range(0, 0.6) * PATCH_SIZE;
+  while (v < ext) {
+    const half = Math.sqrt(Math.max(0, ext * ext - v * v));
+    if (half > 2 * PATCH_SIZE) {
+      const u0 = r.range(-1, 1) * PATCH_SIZE - half;
+      const turn = r.range(-0.07, 0.07);
+      const bend = r.range(-4, 4);
+      const path: P[] = [];
+      for (let i = 0; i <= 18; i++) {
+        const t = (2 * half * i) / 18;
+        const c = t - half;
+        path.push(at(u0 + t * Math.cos(turn), v + t * Math.sin(turn) + bend * (c * c - half * half) * 0.5));
+      }
+      if (r.chance(0.5)) path.reverse();
+      reach = r.range(1, 1.25);
+      const sz = PATCH_SIZE * r.range(0.92, 1.08);
+      p.stroke(path, {
+        ...base, size: sz, tone: r.chance(0.85) ? r.range(0.86, 1) : r.range(0.62, 0.8),
+        width: rows * pitch * sz, dry: r.chance(0.3) ? r.range(0.04, 0.14) : 0,
+        taper: (t) => Math.min(1, 10 * t, 10 * (1 - t)),
+      }, r);
+    }
+    const next = bandOf();
+    v += PATCH_SIZE * ((pitch * (rows + next)) / 2 + r.range(0, 0.3));
+    rows = next;
+  }
+  // Nothing else enters: the held view shows the patch alone.
+  const b = 1.3 * PATCH_R;
+  p.hold({ x0: x - b, y0: y - b, x1: x + b, y1: y + b }, (gx, gy) => edge(gx, gy) < 1);
 }
 
 /**
- * The held view: the 9:16 frame, centred on a 山 of the patch, that is filled best,
- * at the smallest size that still holds a few dozen whole characters.
+ * The held view: the 9:16 frame, centred on a 山 within a character of the patch's
+ * centre, that is filled best, at the smallest size that still holds a few dozen whole
+ * characters.
  */
 function heroFrame(glyphs: readonly Glyph[], spot: HeroSpot): Landmarks['hero'] {
   const near = glyphs.filter(
-    (g) => g.paint === Paint.Ink && g.anim === Anim.Static && Math.abs(g.x - spot.x) < 0.05 && Math.abs(g.y - spot.y) < 0.06,
+    (g) => g.paint === Paint.Ink && g.anim === Anim.Static && Math.abs(g.x - spot.x) < 2 * PATCH_R && Math.abs(g.y - spot.y) < 2 * PATCH_R,
   );
-  const centres = near.filter(
-    (g) => g.char === mountainRow[0] && g.size > PATCH_SIZE * 0.8 && Math.hypot(g.x - spot.x, g.y - spot.y) < PATCH_R * 0.3,
-  );
-  const sizes = [5.5, 6, 6.5, 7, 7.5, 8].map((k) => k * PATCH_SIZE);
+  const dist = (g: Glyph) => Math.hypot(g.x - spot.x, g.y - spot.y);
+  const ones = near.filter((g) => g.char === mountainRow[0] && g.size > PATCH_SIZE * 0.8).sort((a, b) => dist(a) - dist(b));
+  const centres = ones.filter((g) => dist(g) < PATCH_SIZE);
+  if (!centres.length && ones.length) centres.push(ones[0]);
+  const sizes = FRAMES.map((k) => k * PATCH_SIZE);
   const widest = sizes[sizes.length - 1];
   let pick = { g: centres[0] ?? near[0], frame: widest, fill: -1 };
   let most = { g: pick.g, count: -1 };
@@ -774,7 +817,7 @@ function vegetate(p: Painter, r: Rng, h: Hill, o: { rim: number; top: number; sc
   const vn = p.noise;
   const outer = m.layers[0];
   const reso = outer.length - 1;
-  const ok = (x: number, y: number) => Math.hypot(x - o.avoid[0], y - o.avoid[1]) > PATCH_R + 0.014 && h.keep(x, y) > 0.35;
+  const ok = (x: number, y: number) => Math.hypot(x - o.avoid[0], y - o.avoid[1]) > PATCH_R * 1.35 + 0.022 && h.keep(x, y) > 0.35;
   for (let j = 0; j <= reso; j++) {
     const [x, y] = outer[j];
     const ns = vn.noise((j * 0.1 * 50) / reso, o.salt);
@@ -837,9 +880,10 @@ function paintFar(p: Painter, r: Rng, h: Hill, size: number, tone0: number, salt
 
 function paint(p: Painter, L: Layout, rng: (label: string) => Rng, fallBottom: number, spot: HeroSpot): void {
   const heroP: P = [spot.x, spot.y];
+  const edge = patchEdge(p.noise, spot);
 
   // The patch the zoom lands on claims its space first, so nothing else crowds into it.
-  paintHeroPatch(p, rng('hero'), spot, L.summit.form);
+  paintHeroPatch(p, rng('hero'), spot, L.summit.form, edge);
   placeInscription(p, rng('inscription'));
 
   // Then nearest first, so the foreground claims its space before anything behind it.
@@ -964,17 +1008,10 @@ function paint(p: Painter, L: Layout, rng: (label: string) => Rng, fallBottom: n
       rim: 0.1, top: 0.02, scale: 1.2, salt: 21, avoid: heroP,
       style: { part: 'grove', depth: D.summit, size: 0.0022, tone: 0.85, keep: L.summit.keep },
     });
-    // Around the patch the texture opens up, each stroke lifting at its own distance, so
-    // the patch is where the flank's strokes thin out to, not a hole cut in them.
-    const calm = (x: number, y: number) => {
-      const dx = x - spot.x;
-      const dy = y - spot.y;
-      const d = Math.hypot(dx, dy);
-      if (d > PATCH_R * 3) return 1;
-      const a = Math.atan2(dy, dx);
-      const rag = 1 + 0.5 * (p.noise.noise(5 + 1.2 * Math.cos(a), 5 + 1.2 * Math.sin(a), 13.1) / 0.468 - 1);
-      return 0.05 + 0.95 * smoothstep(PATCH_R * 0.8, PATCH_R * 1.45, d / rag);
-    };
+    // Just outside the patch the flank's strokes thin out, each lifting at its own
+    // distance from the patch's ragged edge, so the patch's rows end among them rather
+    // than at a hole cut in them.
+    const calm = (x: number, y: number) => 0.05 + 0.95 * smoothstep(1, 1.3, edge(x, y));
     paintMount(p, r, L.summit.m, L.summit.form, {
       element: 'mountain', part: 'main-peak', depth: D.summit, chars: peak, keep: L.summit.keep,
       texKeep: (x, y) => L.summit.keep(x, y) * calm(x, y),
@@ -982,7 +1019,7 @@ function paint(p: Painter, L: Layout, rng: (label: string) => Rng, fallBottom: n
       tex: { n: 112, len: 0.26, size: 0.0026, tone: [0.6, 1], crest: true },
       shade: { share: 0.35, amount: 0.05, radius: 0.006 },
       moss: 22,
-      spare: (x, y) => Math.hypot(x - spot.x, y - spot.y) < PATCH_R * 1.3,
+      spare: (x, y) => edge(x, y) < 1.6,
       blur: 0.1,
     });
   }

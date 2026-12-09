@@ -91,24 +91,18 @@ export class Painter {
    */
   private cut = -1;
   /** Patches already painted in full, which no later character enters. */
-  private held: { x: number; y: number; r: number }[] = [];
+  private held: { x0: number; y0: number; x1: number; y1: number; inside: (x: number, y: number) => boolean }[] = [];
 
   constructor(readonly world: World, readonly noise: ValueNoise) {}
 
-  hold(x: number, y: number, r: number): void {
-    this.held.push({ x, y, r });
+  /** Keep every later character out of a patch, given its bounds and its shape. */
+  hold(box: { x0: number; y0: number; x1: number; y1: number }, inside: (x: number, y: number) => boolean): void {
+    this.held.push({ ...box, inside });
   }
 
-  // A held patch is no disc: its edge wanders between 0.9 and 1.25 of its radius.
   private isHeld(x: number, y: number): boolean {
     for (const h of this.held) {
-      const dx = x - h.x;
-      const dy = y - h.y;
-      const d2 = dx * dx + dy * dy;
-      if (d2 >= (1.25 * h.r) ** 2) continue;
-      const a = Math.atan2(dy, dx);
-      const edge = 0.9 + 0.35 * clamp(this.noise.noise(3 + 1.4 * Math.cos(a), 3 + 1.4 * Math.sin(a), h.x * 97) / 0.936);
-      if (d2 < (edge * h.r) ** 2) return true;
+      if (x > h.x0 && x < h.x1 && y > h.y0 && y < h.y1 && h.inside(x, y)) return true;
     }
     return false;
   }
