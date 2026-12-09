@@ -238,36 +238,56 @@ function landmarks(L: Layout, fallBottom: number, hero: Landmarks['hero']): Land
 
 /* ------------------------------------------------------------------ layout */
 
+/** The same mountain moved sideways. */
+function shifted(m: Mount, dx: number): Mount {
+  const mv = (q: P): P => [q[0] + dx, q[1]];
+  return { ...m, layers: m.layers.map((l) => l.map(mv)), poly: m.poly.map(mv), cx: m.cx + dx };
+}
+
 function layout(world: World, vn: ValueNoise, r: Rng): Layout {
   const seed = () => r.range(0, 1000);
+  // Each painting composes itself afresh: where the peak stands and which way it leans,
+  // which flank the falls come down, how the shoulders gather round it, and which way
+  // the river winds and so which side the pines, the ledge and the banks take. The light
+  // always comes from the left, and the inscription keeps the top right.
+  const flip = r.chance(0.5);
+  const fx = (x: number) => (flip ? 1 - x : x);
+  const fs = flip ? -1 : 1;
 
-  // The main peak: one tall massif of nested contours, its summit a little off centre,
-  // fading into the mist band below its waist.
-  const sm = mountain(vn, r, {
-    cx: r.range(0.47, 0.53), base: 0.8, wid: r.range(0.48, 0.54), hei: r.range(0.62, 0.66), seed: seed(),
-    layers: 10, reso: 80, pow: 1.2, amp: 0.55, apex: r.range(-0.12, 0.12), skirt: 0.06,
+  // The main peak: one tall massif of nested contours, standing anywhere across the
+  // middle of the paper and leaning either way, fading into the mist band below its waist.
+  let sm = mountain(vn, r, {
+    cx: r.range(0.38, 0.62), base: 0.8, wid: r.range(0.46, 0.56), hei: r.range(0.6, 0.67), seed: seed(),
+    layers: 10, reso: 80, pow: r.range(1.0, 1.45), amp: r.range(0.45, 0.7), apex: r.range(-0.2, 0.2), skirt: 0.06,
   });
+  // Clear of the inscription.
+  let over = 0;
+  for (const [x, y] of sm.layers[0]) if (y > 0.15 && y < 0.38) over = Math.max(over, x - 0.8);
+  if (over > 0) sm = shifted(sm, -over);
   const L0 = sm.layers[0];
   let apexI = 0;
   for (let i = 1; i < L0.length; i++) if (L0[i][1] < L0[apexI][1]) apexI = i;
   const apexY = L0[apexI][1];
+  const apexX = L0[apexI][0];
   const summit = hill(world, 'summit', sm, D.summit, sunk(vn, sm, mistFade(vn, 0.74, 0.86, 1.3)), {
     top: apexY, bottom: sm.base, rock: 0.5, earth: 0.45, ink: 0.08,
   });
 
-  // The falls drop from a cleft in the right flank in two or three stages. At each ledge
-  // the water narrows over the lip and comes down a little to one side; the channel
-  // wanders and widens as it goes, and vanishes behind the shoulder or into mist.
-  const fallTop = r.range(0.4, 0.46);
+  // The falls drop from a cleft in one flank, more often the shaded right one, in two or
+  // three stages. At each ledge the water narrows over the lip and comes down a little
+  // to one side; the channel wanders and widens as it goes, drifting away from the peak,
+  // and vanishes behind a shoulder or into mist.
+  const fallSide = r.chance(0.7) ? 1 : -1;
+  const fallTop = r.range(0.37, 0.5);
   let k = apexI;
-  while (k < L0.length - 1 && L0[k][1] < fallTop) k++;
-  const xTop = L0[k][0] - r.range(0.05, 0.08);
+  while (k > 0 && k < L0.length - 1 && L0[k][1] < fallTop) k += fallSide;
+  const xTop = L0[k][0] - fallSide * r.range(0.05, 0.09);
   const ph = r.range(0, 100);
   const drops = 2 + r.int(2);
   const ledges = Array.from({ length: drops - 1 }, (_, j) => fallTop + (0.3 * (j + 1 + r.range(-0.15, 0.15))) / drops);
   const shifts = ledges.map(() => r.range(0.005, 0.011) * (r.chance(0.5) ? 1 : -1));
   const fallX = (y: number) => {
-    let x = xTop + 0.03 * (y - fallTop) + 0.008 * (vn.noise(y * 12, ph) - 0.47);
+    let x = xTop + fallSide * 0.03 * (y - fallTop) + 0.008 * (vn.noise(y * 12, ph) - 0.47);
     ledges.forEach((l, j) => (x += shifts[j] * smoothstep(l - 0.002, l + 0.014, y)));
     return x;
   };
@@ -285,18 +305,43 @@ function layout(world: World, vn: ValueNoise, r: Rng): Layout {
     return 1 - k * (1 - smoothstep(h * 0.95, h * 1.3 + 0.0012, Math.abs(x - fallX(y))));
   });
 
-  const shL = mountain(vn, r, {
-    cx: 0.29 + r.range(-0.03, 0.03), base: 0.88, wid: 0.36, hei: r.range(0.33, 0.38), seed: seed(),
-    layers: 8, reso: 60, pow: 1.1, amp: 0.6, apex: r.range(-0.25, 0.1), skirt: 0.06,
+  // Shoulders gather round the peak: one on each side, two stacked on one side with the
+  // other left open to the far ranges, or one big one with a low hill across from it.
+  // Each leans away from the peak.
+  const plan = r.weighted([['both', 0.45], ['stack', 0.3], ['one', 0.25]] as const);
+  const side = r.chance(0.5) ? -1 : 1;
+  const specs: { cx: number; hei: number; wid: number; base: number }[] = [];
+  if (plan === 'both') {
+    const tall = r.chance(0.5) ? -1 : 1;
+    for (const s of [-1, 1]) {
+      specs.push({ cx: sm.cx + s * r.range(0.19, 0.26), hei: s === tall ? r.range(0.33, 0.39) : r.range(0.26, 0.32), wid: r.range(0.32, 0.4), base: 0.88 + 0.02 * r.next() });
+    }
+  } else if (plan === 'stack') {
+    specs.push({ cx: sm.cx + side * r.range(0.17, 0.22), hei: r.range(0.34, 0.4), wid: r.range(0.32, 0.38), base: 0.87 });
+    specs.push({ cx: sm.cx + side * r.range(0.32, 0.4), hei: r.range(0.22, 0.28), wid: r.range(0.3, 0.36), base: 0.91 });
+  } else {
+    specs.push({ cx: sm.cx + side * r.range(0.2, 0.26), hei: r.range(0.35, 0.42), wid: r.range(0.38, 0.44), base: 0.89 });
+    specs.push({ cx: sm.cx - side * r.range(0.3, 0.36), hei: r.range(0.16, 0.22), wid: r.range(0.28, 0.34), base: 0.92 });
+  }
+  // None may hide the upper falls: the reel follows the water a long way down.
+  const hidesFalls = (m: Mount) => {
+    for (let y = fallTop; y <= fallTop + 0.26; y += 0.01) {
+      const ry = ridgeAt(m.layers[0], fallX(y));
+      if (ry === ry && ry < y + 0.01) return true;
+    }
+    return false;
+  };
+  const shoulders = specs.map((o, j) => {
+    const out = Math.sign(o.cx - sm.cx) || 1;
+    let m = mountain(vn, r, {
+      cx: o.cx, base: o.base, wid: o.wid, hei: o.hei, seed: seed(),
+      layers: 8, reso: 60, pow: 1.1, amp: 0.6, apex: out * r.range(-0.1, 0.25), skirt: 0.06,
+    });
+    for (let step = 0; step < 24 && hidesFalls(m); step++) m = shifted(m, out * 0.01);
+    return hill(world, `shoulder-${j}`, m, D.shoulder + 0.01 * j, sunk(vn, m, mistFade(vn, o.base - 0.08, o.base + 0.02, 2.2 + j * 0.9, 1.6)), {
+      top: o.base - o.hei, bottom: o.base, rock: 0.45, earth: 0.45, ink: 0.06,
+    });
   });
-  const shR = mountain(vn, r, {
-    cx: 0.72 + r.range(-0.03, 0.03), base: 0.9, wid: 0.36, hei: r.range(0.29, 0.34), seed: seed(),
-    layers: 8, reso: 60, pow: 1.1, amp: 0.6, apex: r.range(-0.1, 0.25), skirt: 0.06,
-  });
-  const shoulders = [
-    hill(world, 'shoulder-l', shL, D.shoulder, sunk(vn, shL, mistFade(vn, 0.8, 0.9, 2.2, 1.6)), { top: 0.5, bottom: 0.88, rock: 0.45, earth: 0.45, ink: 0.06 }),
-    hill(world, 'shoulder-r', shR, D.shoulder + 0.01, sunk(vn, shR, mistFade(vn, 0.84, 0.92, 3.1, 1.6)), { top: 0.56, bottom: 0.9, rock: 0.45, earth: 0.45, ink: 0.06 }),
-  ];
 
   const foothills: Hill[] = [];
   const nF = 3 + r.int(2);
@@ -359,13 +404,13 @@ function layout(world: World, vn: ValueNoise, r: Rng): Layout {
   });
 
   const bankFill = (m: Mount): Omit<Fill, 'keep'> => ({ top: m.base - m.hei, bottom: m.base, rock: 0.3, earth: 0.45, ink: 0.05, foot: 0.5 });
-  const leftM = flatMount(vn, r, { cx: r.range(0, 0.06), base: 1.15, wid: 0.28, hei: 0.06, seed: seed(), plateau: 0.8 });
-  const rightM = flatMount(vn, r, { cx: r.range(0.84, 0.9), base: 1.13, wid: 0.3, hei: 0.08, seed: seed(), plateau: 0.85 });
+  const leftM = flatMount(vn, r, { cx: fx(r.range(0, 0.06)), base: 1.15, wid: 0.28, hei: 0.06, seed: seed(), plateau: 0.8 });
+  const rightM = flatMount(vn, r, { cx: fx(r.range(0.84, 0.9)), base: 1.13, wid: 0.3, hei: 0.08, seed: seed(), plateau: 0.85 });
   const banks = [
     hill(world, 'bank-l', leftM, D.bank, mistFade(vn, 1.12, 1.17, 6.1, 0.4), bankFill(leftM)),
     hill(world, 'bank-r', rightM, D.bank + 0.01, mistFade(vn, 1.1, 1.15, 6.6, 0.4), bankFill(rightM)),
   ];
-  const ledgeM = flatMount(vn, r, { cx: r.range(0.17, 0.24), base: 1.17, wid: 0.22, hei: 0.05, seed: seed(), plateau: 0.7 });
+  const ledgeM = flatMount(vn, r, { cx: fx(r.range(0.17, 0.24)), base: 1.17, wid: 0.22, hei: 0.05, seed: seed(), plateau: 0.7 });
   const ledge = hill(world, 'ledge', ledgeM, D.ledge, mistFade(vn, 1.15, 1.2, 6.9, 0.4), bankFill(ledgeM));
 
   // A pavilion on the ledge's level top, a small house beside it.
@@ -379,17 +424,14 @@ function layout(world: World, vn: ValueNoise, r: Rng): Layout {
 
   // The river zig-zags toward the viewer, widening as it comes.
   const jit = () => r.range(-0.025, 0.025);
+  const bend = fx(0.33 + jit());
   const rv = makeRiver([
     [headX, 1.215],
-    [headX - 0.1 + jit(), 1.26],
-    [0.33 + jit(), 1.3],
-    [0.24 + jit(), 1.36],
-    [0.36 + jit(), 1.43],
-    [0.62 + jit(), 1.49],
-    [0.66 + jit(), 1.56],
-    [0.5 + jit(), 1.64],
-    [0.4 + jit(), 1.72],
-    [0.36 + jit(), 1.84],
+    [(headX + bend) / 2 + jit(), 1.26],
+    [bend, 1.3],
+    ...([[0.24, 1.36], [0.36, 1.43], [0.62, 1.49], [0.66, 1.56], [0.5, 1.64], [0.4, 1.72], [0.36, 1.84]] as const).map(
+      ([x, y]): P => [fx(x + jit()), y],
+    ),
   ], (s) => 0.012 + 0.095 * Math.pow(clamp(s), 1.05));
   // Water is the paper itself: the river takes no wash, only its level lines.
   const riverForm = world.add('river', D.river, rv.poly, null);
@@ -410,10 +452,10 @@ function layout(world: World, vn: ValueNoise, r: Rng): Layout {
   const shores: Layout['shores'] = [];
   const tips: { x: number; base: number; side: number; depth: number; scale: number }[] = [];
   const proms: [side: number, base: number, hei: number][] = [
-    [-1, r.range(1.28, 1.31), r.range(0.045, 0.055)],
-    [1, r.range(1.36, 1.39), r.range(0.06, 0.075)],
-    [-1, r.range(1.5, 1.53), r.range(0.08, 0.095)],
-    [1, r.range(1.6, 1.63), r.range(0.075, 0.09)],
+    [-fs, r.range(1.28, 1.31), r.range(0.045, 0.055)],
+    [fs, r.range(1.36, 1.39), r.range(0.06, 0.075)],
+    [-fs, r.range(1.5, 1.53), r.range(0.08, 0.095)],
+    [fs, r.range(1.6, 1.63), r.range(0.075, 0.09)],
   ];
   const by = boatAt[1];
   proms.forEach(([side, base, hei], j) => {
@@ -468,27 +510,34 @@ function layout(world: World, vn: ValueNoise, r: Rng): Layout {
     const m = rock(vn, { cx, base, wid, hei, seed: seed(), layers: 10, reso: 60 });
     return hill(world, 'rock', m, depth, () => 1, { top: base - hei, bottom: base, rock: 0.35, earth: 0.3, ink: 0.1 });
   };
+  const big = r.range(0.17, 0.24);
   const rocks = [
-    boulder(0.12 + jit(), 1.77, 0.2, 0.15, D.rock + 0.03),
-    boulder(0.29 + jit(), 1.8, 0.12, 0.08, D.rock + 0.01),
-    boulder(0.88 + jit(), 1.79, 0.18, 0.11, D.rock + 0.02),
+    boulder(fx(0.12 + jit()), 1.77, big, big * r.range(0.65, 0.8), D.rock + 0.03),
+    boulder(fx(0.29 + jit()), 1.8, r.range(0.1, 0.14), r.range(0.06, 0.09), D.rock + 0.01),
+    boulder(fx(0.88 + jit()), 1.79, r.range(0.14, 0.22), r.range(0.08, 0.13), D.rock + 0.02),
   ];
 
-  // Pines on the rocks: one big twisted pine on the left, two smaller ones.
+  // Pines on the near rocks: a big twisted one, often with a smaller one beside it, and
+  // one or two small ones across the water, leaning out over it.
   const rootOn = (ms: Hill[], x: number): P => {
     let y = Infinity;
     for (const h of ms) y = Math.min(y, topAt(h.m.poly, x));
     return [x, (Number.isFinite(y) ? y : 1.65) + 0.006];
   };
-  const pines = [
-    growPine(vn, r, rootOn([rocks[0]], r.range(0.07, 0.13)), r.range(0.3, 0.36), D.pine + 0.02, r.range(-0.14, 0.04)),
-    growPine(vn, r, rootOn([rocks[0], rocks[1]], r.range(0.2, 0.26)), r.range(0.18, 0.22), D.pine + 0.01, r.range(-0.05, 0.12)),
-    growPine(vn, r, rootOn([rocks[2]], r.range(0.82, 0.9)), r.range(0.13, 0.17), D.pine, r.range(-0.08, 0.08)),
-  ];
+  const pines = [growPine(vn, r, rootOn([rocks[0]], fx(r.range(0.06, 0.15))), r.range(0.28, 0.37), D.pine + 0.02, fs * r.range(-0.14, 0.06))];
+  if (r.chance(0.7)) {
+    pines.push(growPine(vn, r, rootOn([rocks[0], rocks[1]], fx(r.range(0.19, 0.27))), r.range(0.16, 0.23), D.pine + 0.01, fs * r.range(-0.05, 0.12)));
+  }
+  pines.push(growPine(vn, r, rootOn([rocks[2]], fx(r.range(0.82, 0.9))), r.range(0.12, 0.18), D.pine, fs * r.range(-0.08, 0.1)));
+  if (r.chance(0.35)) {
+    pines.push(growPine(vn, r, rootOn([rocks[2]], fx(r.range(0.92, 0.97))), r.range(0.09, 0.12), D.pine - 0.005, fs * r.range(0, 0.12)));
+  }
   pines.forEach((pine, j) => registerPine(world, pine, `pine-${j}`));
 
-  const moon = { x: r.range(0.14, 0.22), y: r.range(0.12, 0.16), r: r.range(0.033, 0.037) };
-  const birds: P = [r.range(0.62, 0.72), r.range(0.27, 0.32)];
+  // The moon and the birds keep to the open sky across from the summit.
+  const away = apexX < 0.5 ? 1 : -1;
+  const moon = { x: away > 0 ? r.range(0.62, 0.72) : r.range(0.14, 0.22), y: r.range(0.1, 0.15), r: r.range(0.033, 0.037) };
+  const birds: P = [clamp(apexX + away * r.range(0.2, 0.28), 0.12, 0.78), r.range(0.27, 0.32)];
 
   // The inscription and the seal keep their paper.
   const seal = { x: 0.873, y: 0.368, size: 0.038, rot: r.range(-0.03, 0.01) };
@@ -537,9 +586,16 @@ function heroSpot(world: World, L: Layout, r: Rng): HeroSpot {
   const f = L.fall;
   const id = L.summit.form.id;
   const rings = [0.008, 0.014, 0.02, 0.026, 0.032, 0.038];
-  let best = { s: -Infinity, x: f.x(f.y0 + 0.08) + 0.04, y: f.y0 + 0.08 };
-  for (let y = f.y0 + 0.03; y <= 0.68; y += 0.003) {
-    const edge = f.x(y) + f.half(y);
+  // The shaded right flank: beside the falls where they come down it, else right of the
+  // summit's crest.
+  let top = L.summit.m.layers[0][0];
+  for (const q of L.summit.m.layers[0]) if (q[1] < top[1]) top = q;
+  const byFalls = f.x(f.y0) > top[0];
+  const y0 = byFalls ? f.y0 : top[1] + 0.07;
+  const edgeAt = (y: number) => (byFalls ? f.x(y) + f.half(y) : top[0]);
+  let best = { s: -Infinity, x: edgeAt(y0 + 0.08) + 0.04, y: y0 + 0.08 };
+  for (let y = y0 + 0.03; y <= 0.68; y += 0.003) {
+    const edge = edgeAt(y);
     for (let x = edge + 0.012; x < Math.min(1, edge + 0.12); x += 0.003) {
       if (world.ownerAt(x, y) !== id || L.summit.keep(x, y) < 0.98) continue;
       let clear = 0.044;
@@ -555,7 +611,7 @@ function heroSpot(world: World, L: Layout, r: Rng): HeroSpot {
         }
       }
       // Room for the patch, then near the water rather than out on the flank, and high.
-      const s = Math.min(clear, PATCH_R + 0.006) - 0.3 * Math.max(0, x - edge - 0.05) - 0.04 * Math.max(0, y - f.y0 - 0.12) + 0.002 * r.next();
+      const s = Math.min(clear, PATCH_R + 0.006) - 0.3 * Math.max(0, x - edge - 0.05) - 0.04 * Math.max(0, y - y0 - 0.12) + 0.002 * r.next();
       if (s > best.s) best = { s, x, y };
     }
   }
