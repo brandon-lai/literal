@@ -105,23 +105,23 @@ The unit tests ([`tests/cloud.test.ts`](tests/cloud.test.ts)) check that every l
 | `drift` | The key view over 10 seconds of drift, and the same 10 seconds at 2° off, for comparison. |
 | `drop` | Three photos dropped through real drag-and-drop events: a 1 MP JPEG, a 12 MP JPEG and a PNG with transparency, with timings and captures. A file that isn't an image gets a message, and the last picture stays. |
 | `fps` | Frame intervals over the whole 20-second take with a 1080×1920 buffer on a 2× screen: median, p95, worst, frames over 20 ms and the first second. It records the power source, the battery and Low Power Mode, and lists anything else on the GPU. |
-| `reel` | Export Reel at 1080×1920: Stop saves nothing; a full export saves a WebM that is 1080×1920, lasts the take, decodes every frame, has no dropped frames in its first second and opens on the take's first frame. |
+| `reel` | Export Reel at 1080×1920: a recorder that fails to start gives the page back with an error; while it records, the preview sits above the rail and every other control is out of reach; Stop saves nothing; a full export saves a WebM that is 1080×1920, lasts the take, decodes every frame, has no dropped frames in its first second and opens on the take's first frame. |
 | `input` | Drag, the magnet, wheel, the keyboard, every toolbar button, About and Escape, Yours, drop, and on a touch phone a one-finger drag and a pinch. Clicks on the scene never rebuild the cloud. |
 | `a11y` | The Tab order, names and focus rings; reduced motion; the page without WebGL2; nothing drawn while the tab is hidden. |
 | `network` | Every request stays on the page's own origin. |
-| `layout` | 390, 768 and 1440 pixels wide: nothing spills, and the About sheet fits. |
+| `layout` | 390, 768 and 1440 pixels wide: nothing spills, no plate covers the dial or the tree at the key view, the About sheet fits, and an error notice is captured fully drawn. |
 
-Results on the real GPU, an Apple M3 Pro:
+Results from the gate run against the live site, https://literalart.vercel.app/abyss/, on the real GPU, an Apple M3 Pro. All 107 checks pass:
 
 | PRD criterion | Result |
 | --- | --- |
-| Readable from the key view at phone size | At 390 pixels wide, K lines up the dial in 1.1 s, and the dial and the tree both read clearly. |
-| Unrecognizable 15° off-axis | Mean SSIM against the source picture: 0.654 at the key view, 0.35 at 5°, 0.254 at 10° and 0.206 at 15°. The highest of the four 15° views is 0.25, below 0.394, the score of the tree's key view against the dial's source. |
+| Readable from the key view at phone size | At 390 pixels wide, K lines up the dial in 1.1 s, and the dial and the tree both read clearly. Shown each 390-pixel capture with no context, a fresh reviewer named an analog wristwatch and a decorated Christmas tree, both with high confidence. |
+| Unrecognizable 15° off-axis | Mean SSIM against the source picture: 0.654 at the key view, 0.35 at 5°, 0.254 at 10° and 0.206 at 15°. The highest of the four 15° views is 0.25, below 0.394, the score of the tree's key view against the dial's source. Shown that view with no context, a fresh reviewer guessed a galaxy seen edge-on, with low confidence, and saw no circle or outline in it. |
 | Idle drift never breaks the image at the key view | Over 10 seconds at the key view, no pixel moves by more than one level of 255, and none at all away from the bloom. At 2° off, the same 10 seconds move pixels by 15 levels on average. |
-| A dropped image rebuilds in under 1 s | 1 MP JPEG 37 ms, 12 MP JPEG 85 ms, 1600×1600 PNG with transparency 36 ms, from decoding the file to the first frame drawn. |
-| 60 fps with 50k glyphs at 1080×1920 | The whole take, twice, with a 1080×1920 buffer: 1,238 and 1,236 frames, median 16.7 ms, p95 16.8 ms, worst 16.8 ms, none over 20 ms, and no hitch in the first second. On a 20 W adapter at 61% battery, with Low Power Mode off. |
+| A dropped image rebuilds in under 1 s | 1 MP JPEG 39 ms, 12 MP JPEG 78 ms, 1600×1600 PNG with transparency 34 ms, from decoding the file to the first frame drawn. |
+| 60 fps with 50k glyphs at 1080×1920 | The whole take, twice, with a 1080×1920 buffer: 1,238 and 1,236 frames, median 16.7 ms, p95 16.8 ms, worst 16.8 ms, none over 20 ms, and no hitch in the first second. On a 20 W adapter at 82% battery, with Low Power Mode off and the GPU otherwise idle. |
 
-The exported Reel is 1080×1920 VP9, 20.0 seconds and 1,201 frames at 60 fps, about 45 MB. Its longest gap between frames is 28 ms, and its first frame matches `renderAt(0)`.
+The exported Reel is 1080×1920 VP9, 20.0 seconds and 1,200 frames at 60 fps, about 46 MB. One gap between frames is 34 ms and the rest are under 28 ms, none in the first second, and its first frame matches `renderAt(0)`.
 
 ## Tested
 
