@@ -48,6 +48,8 @@ uniform vec2 uViewport;
 uniform float uZoom;
 uniform float uTime;
 uniform float uBloom;
+// 1 lets the falls' characters deepen up close; the tone gate measures the rest with 0.
+uniform float uDeepen;
 uniform float uFallX[${FALL_SAMPLES}];
 uniform vec2 uFallY;
 uniform vec3 uShimmer;
@@ -146,7 +148,7 @@ void main() {
   float tone = aLook.x;
   // From afar the falls are bare paper, their 瀑 and 泉 so pale they only tint it; the ink
   // deepens as the camera comes close enough to read them.
-  if (motion == 2) tone = mix(tone, min(0.75, 0.22 + 3.2 * tone), smoothstep(7.0, 26.0, emPx));
+  if (motion == 2) tone = mix(tone, min(0.75, 0.22 + 3.2 * tone), smoothstep(7.0, 26.0, emPx) * uDeepen);
   float opacity = tone * alpha * landed;
   if (hovered) opacity = max(opacity, 0.9 * alpha);
 

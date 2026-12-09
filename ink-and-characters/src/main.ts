@@ -75,6 +75,8 @@ export interface InkHook {
   poseOf(i: number): (Pose & { char: string }) | null;
   /** World position of a glyph right now, in viewport CSS pixels. */
   toScreen(wx: number, wy: number): { x: number; y: number };
+  /** Turn the falls' deepening up close on or off, so the tone gate can measure the rest. */
+  fallsDeepen(on: boolean): void;
   frames: number[];
 }
 
@@ -528,6 +530,10 @@ async function boot(): Promise<void> {
       return g && scene ? { ...pose(g, timeNow(), scene.landmarks, scene.occ), char: charAt(g, timeNow()) } : null;
     },
     toScreen: (wx, wy) => toScreen(cam, wx, wy),
+    fallsDeepen(on) {
+      renderer.fallsDeepen = on;
+      redraw();
+    },
     frames,
   };
   window.__ink = hook;

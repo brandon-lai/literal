@@ -75,6 +75,8 @@ export class Renderer {
   /** Whether the washes are laid, and in which palette. */
   washOn = true;
   wash: WashKey = DEFAULT_WASH;
+  /** Whether the falls' characters deepen as they grow on screen (see GLYPH_VS). */
+  fallsDeepen = true;
   private landmarks: Landmarks | null = null;
   private drops: Float32Array<ArrayBuffer> = new Float32Array(24);
 
@@ -211,6 +213,7 @@ export class Renderer {
     gl.uniform1f(u.uZoom, view.zoom);
     gl.uniform1f(u.uTime, frame.time);
     gl.uniform1f(u.uBloom, frame.bloom);
+    gl.uniform1f(u.uDeepen, this.fallsDeepen ? 1 : 0);
     gl.uniform1fv(u.uFallX, lm.fallPath.xs);
     gl.uniform2f(u.uFallY, lm.fallPath.y0, lm.fallPath.y1);
     gl.uniform3f(u.uShimmer, layer(SHIMMER[0]), layer(SHIMMER[1]), layer(SHIMMER[2]));

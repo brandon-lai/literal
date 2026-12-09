@@ -518,31 +518,65 @@ async function zoom() {
         const [i, p] = best;
         out[part] = { x: p.x, y: p.y, size: gs[i].size, char: p.char, count: idx.length };
       }
-      // Two more that matter at the deepest zoom: the 山 the reel lands on, and a dense 嶺.
+      // More that matter at the deepest zoom: the 山 the reel lands on, and the densest
+      // characters, 嶺, 瀑 and 霧, plus 松, the pines' own.
       const L = __ink.scene().landmarks;
       out['main-peak (the 山 landing)'] = { x: L.hero.x, y: L.hero.y, size: L.hero.size, char: '山', count: 1 };
-      const ling = gs.findIndex((g) => g.part === 'main-peak' && g.char === '嶺' && g.tone > 0.5);
-      if (ling >= 0) out['main-peak (嶺)'] = { x: gs[ling].x, y: gs[ling].y, size: gs[ling].size, char: '嶺', count: 1 };
+      // Of each, the one with the least ink crossing it, so its counters can be judged.
+      const CELL = 0.004;
+      const cells = new Map();
+      const poses = gs.map((g, i) => __ink.poseOf(i));
+      poses.forEach((p, i) => {
+        if (p.alpha <= 0.6) return;
+        const key = Math.floor(p.x / CELL) + ',' + Math.floor(p.y / CELL);
+        cells.set(key, (cells.get(key) ?? 0) + gs[i].tone * gs[i].size);
+      });
+      const crowd = (p) => {
+        let n = 0;
+        for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) n += cells.get((Math.floor(p.x / CELL) + dx) + ',' + (Math.floor(p.y / CELL) + dy)) ?? 0;
+        return n;
+      };
+      for (const [part, ch, min] of [['main-peak', '嶺', 0.5], ['waterfall', '瀑', 0], ['mist', '霧', 0], ['pine', '松', 0.5]]) {
+        // Among the darkest fifth of them, at least.
+        const tones = gs.filter((g) => g.part === part && g.char === ch).map((g) => g.tone).sort((a, b) => a - b);
+        const floor = Math.max(min, tones[Math.floor(tones.length * 0.8)] ?? 0);
+        let k = -1, best = Infinity;
+        gs.forEach((g, i) => {
+          if (g.part !== part || g.char !== ch || g.tone < floor || poses[i].alpha <= 0.6) return;
+          const c = crowd(poses[i]) / (g.size * (0.4 + g.tone));
+          if (c < best) { best = c; k = i; }
+        });
+        if (k >= 0) out[\`\${part} (\${ch})\`] = { x: poses[k].x, y: poses[k].y, size: gs[k].size, char: ch, count: 1 };
+      }
       out.seal = { x: L.seal.x, y: L.seal.y, size: L.seal.size, char: '賴', count: 1 };
       delete out['main-peak'];
-      return out;
+      const want = [...Object.keys(by).filter((p) => p !== 'main-peak'), 'seal', 'main-peak (the 山 landing)'];
+      want.push(...['main-peak (嶺)', 'waterfall (瀑)', 'mist (霧)', 'pine (松)']);
+      return { out, want: [...new Set(want)] };
     })()`);
     const rect = await artRect(b);
     const pxPerWorld = (rect.width / W) * MAX_ZOOM;
     const index = [];
-    for (const [part, g] of Object.entries(parts)) {
+    for (const [part, g] of Object.entries(parts.out)) {
       await b.eval(`__ink.setCam({ x: ${g.x}, y: ${g.y}, w: ${1 / MAX_ZOOM} })`);
       await sleep(250);
       const c = await screenOf(b, g.x, g.y);
       const side = Math.min(860, Math.max(320, g.size * pxPerWorld * 1.6));
+      // The camera stops at the painting's edge, so keep the crop on the canvas.
+      const v = await b.eval(`(() => { const r = document.querySelector('#ink').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
+      const x = Math.max(v.x, Math.min(v.x + v.w - side, c.x - side / 2));
+      const y = Math.max(v.y, Math.min(v.y + v.h - side, c.y - side / 2));
       const file = `${part.replace(/[^a-z0-9\u3400-\u9fff]+/gi, '-').replace(/-+$/, '')}.png`;
-      await b.shot(join(OUT, 'zoom', file), { x: c.x - side / 2, y: c.y - side / 2, width: side, height: side });
+      await b.shot(join(OUT, 'zoom', file), { x, y, width: side, height: side });
       index.push({ part, char: g.char, glyphs: g.count, emPx: Math.round(g.size * pxPerWorld * 2), file });
     }
     const cam = await b.eval('__ink.cam()');
     check(`zoom: the camera reaches ${MAX_ZOOM}x`, Math.abs(cam.w - 1 / MAX_ZOOM) < 1e-9, `w ${cam.w}`);
     writeFileSync(join(OUT, 'zoom', 'index.json'), JSON.stringify(index, null, 2));
-    check('zoom: captured every part at maximum zoom', index.length >= 21, index.map((i) => `${i.part} ${i.char} ${i.emPx}px`).join('; '));
+    // Every part of the scene but main-peak, which the 山 landing and 嶺 stand for, plus 瀑, 霧,
+    // 松 and the seal.
+    const missing = parts.want.filter((p) => !index.some((i) => i.part === p));
+    check(`zoom: captured every part at maximum zoom${missing.length ? `, but not ${missing.join(', ')}` : ''}`, missing.length === 0, index.map((i) => `${i.part} ${i.char} ${i.emPx}px`).join('; '));
   } finally {
     await b.close();
   }
@@ -553,10 +587,18 @@ async function zoom() {
 // painting around that centre (0.25, 0.05, 0.01 and 0.002 of its width), wherever the square is at
 // least 48 px across and wholly in frame, straight from the drawing buffer, weighting the
 // pixels its edges cut by how much of each lies inside. Ink is measured against the paper
-// token, in the buffer's own values, where the blending happens.
+// token, in the buffer's own values, where the blending happens. Drift is judged against the
+// patch's own ink, or against 5% ink where it has less: on nearly bare paper 8% of that is
+// under one 8-bit level, about what one paper fibre fading out of the smallest square moves
+// it. The paper's terms are zero-mean, but a 0.002 square holds only a few fibres.
+//
+// The falls' 瀑 and 泉 deepen on purpose as they grow on screen (GLYPH_VS), so the check
+// measures the painting with that turned off, then measures the falls alone with it on and
+// reports how far and how smoothly they deepen.
 const TONE_SQUARES = [0.25, 0.05, 0.01, 0.002];
 const TONE_SPREAD = 0.08;
 const TONE_STEP = 0.04;
+const TONE_FLOOR = 0.05;
 
 async function tone() {
   for (const [label, opts, query] of [
@@ -568,7 +610,7 @@ async function tone() {
       await b.goto(url(query));
       await sleep(800);
       await gpuCheck(b, `tone ${label}`);
-      const series = await b.eval(`(() => {
+      const { series, falls } = await b.eval(`(() => {
         for (const el of document.querySelectorAll('.rail, .wall-label')) el.style.visibility = 'hidden';
         __ink.renderAt(6);
         const canvas = document.querySelector('#ink');
@@ -589,6 +631,7 @@ async function tone() {
         }
         const L = __ink.scene().landmarks;
         spots['the 山 landing'] = { x: L.hero.x, y: L.hero.y };
+        const measure = (spots) => {
         const out = {};
         for (const [part, c] of Object.entries(spots)) {
           const rows = ${JSON.stringify(TONE_SQUARES)}.map(() => []);
@@ -619,8 +662,14 @@ async function tone() {
           out[part] = rows;
         }
         return out;
+        };
+        __ink.fallsDeepen(false);
+        const series = measure(spots);
+        __ink.fallsDeepen(true);
+        const falls = spots.waterfall ? measure({ waterfall: spots.waterfall }).waterfall : [];
+        return { series, falls };
       })()`);
-      writeFileSync(join(OUT, `tone-${label.split(' ')[0]}.json`), JSON.stringify(series, null, 2));
+      writeFileSync(join(OUT, `tone-${label.split(' ')[0]}.json`), JSON.stringify({ series, falls }, null, 2));
       let worstSpread = { v: 0 }, worstStep = { v: 0 };
       const lines = [];
       for (const [part, rows] of Object.entries(series)) {
@@ -628,12 +677,11 @@ async function tone() {
           if (row.length < 3) return;
           const inks = row.map((r) => r.ink);
           const mean = inks.reduce((a, v) => a + v, 0) / inks.length;
-          // Patches of nearly bare paper carry no tone to drift; judge the ones with ink.
-          if (mean < 0.01) return;
-          const spread = (Math.max(...inks) - Math.min(...inks)) / mean;
+          const base = Math.max(mean, TONE_FLOOR);
+          const spread = (Math.max(...inks) - Math.min(...inks)) / base;
           let step = 0, at = 0;
           for (let i = 1; i < inks.length; i++) {
-            const d = Math.abs(inks[i] - inks[i - 1]) / mean;
+            const d = Math.abs(inks[i] - inks[i - 1]) / base;
             if (d > step) { step = d; at = row[i].zoom; }
           }
           const where = `${part} ${TONE_SQUARES[j]} (${row[0].zoom.toFixed(2)}x-${row.at(-1).zoom.toFixed(0)}x)`;
@@ -642,8 +690,23 @@ async function tone() {
           if (step > worstStep.v) worstStep = { v: step, where: `${where} at ${at.toFixed(2)}x` };
         });
       }
+      const patches = lines.length;
+      // The falls with their deepening on: how far their ink rises, and its largest step.
+      const deep = falls.map((row, j) => {
+        if (row.length < 3) return null;
+        const inks = row.map((r) => r.ink);
+        const lo = Math.min(...inks), hi = Math.max(...inks);
+        let step = 0, at = 0;
+        for (let i = 1; i < inks.length; i++) {
+          const d = Math.abs(inks[i] - inks[i - 1]) / Math.max(lo, TONE_FLOOR);
+          if (d > step) { step = d; at = row[i].zoom; }
+        }
+        return `falls ${TONE_SQUARES[j]} (${row[0].zoom.toFixed(2)}x-${row.at(-1).zoom.toFixed(0)}x): ink ${lo.toFixed(3)} to ${hi.toFixed(3)}, largest step ${(step * 100).toFixed(1)}% at ${at.toFixed(2)}x`;
+      }).filter(Boolean);
+      lines.push('', 'The falls deepening on purpose:', ...deep);
       writeFileSync(join(OUT, `tone-${label.split(' ')[0]}.txt`), lines.join('\n') + '\n');
-      check(`tone ${label}: each patch keeps its tone from full view to ${MAX_ZOOM}x (within ${TONE_SPREAD * 100}%)`, worstSpread.v <= TONE_SPREAD, `${lines.length} patches; worst ${(worstSpread.v * 100).toFixed(1)}%, ${worstSpread.where}`);
+      console.log(`INFO  tone ${label}: the falls deepen on purpose up close: ${deep.join('; ')}`);
+      check(`tone ${label}: each patch keeps its tone from full view to ${MAX_ZOOM}x (within ${TONE_SPREAD * 100}%)`, worstSpread.v <= TONE_SPREAD, `${patches} patches; worst ${(worstSpread.v * 100).toFixed(1)}%, ${worstSpread.where}`);
       check(`tone ${label}: no step of the zoom pops (within ${TONE_STEP * 100}% per 2^(1/4))`, worstStep.v <= TONE_STEP, `worst ${(worstStep.v * 100).toFixed(1)}%, ${worstStep.where}`);
     } finally {
       await b.close();
@@ -717,7 +780,8 @@ async function input() {
     await sleep(8000);
 
     // Hover: move a real mouse onto a pine and read the slip.
-    const pine = await b.eval(`(() => { const gs = __ink.drawn(); const i = gs.findIndex((g) => g.part === 'pine' && g.size > 0.006); return gs[i]; })()`);
+    // The largest of the pines' characters, the easiest to point at.
+    const pine = await b.eval(`__ink.drawn().reduce((a, g) => (g.part === 'pine' && (!a || g.size > a.size) ? g : a), null)`);
     const p = await screenOf(b, pine.x, pine.y);
     for (let i = 1; i <= 8; i++) await b.mouse('mouseMoved', p.x - 40 + i * 5, p.y - 20 + i * 2.5);
     await sleep(200);
@@ -1097,7 +1161,7 @@ async function reelInput() {
     await b.goto(url('?frame=reel&seed=heron'));
     await sleep(8000);
     const art = await artRect(b);
-    const pine = await b.eval(`(() => { const gs = __ink.drawn(); return gs.find((g) => g.part === 'pine' && g.size > 0.006); })()`);
+    const pine = await b.eval(`__ink.drawn().reduce((a, g) => (g.part === 'pine' && (!a || g.size > a.size) ? g : a), null)`);
     const p = await screenOf(b, pine.x, pine.y);
     for (let i = 1; i <= 8; i++) await b.mouse('mouseMoved', p.x - 40 + i * 5, p.y - 20 + i * 2.5);
     await sleep(200);
