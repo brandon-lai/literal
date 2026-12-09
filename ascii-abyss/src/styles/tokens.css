@@ -1,0 +1,122 @@
+/*
+ * ASCII Abyss: design tokens. OKLCH ramps, one hue each: smoke at 262° (the dial's midnight
+ * blue, so the neutrals lean into the same night) and sweep at 50.5° (the orange seconds
+ * hand, the only warm colour in the UI). The void itself is the PRD's #000.
+ * Primitives name a value; rules use only the semantic tokens below them. DESIGN.md says why.
+ */
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('../assets/JetBrainsMono-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('../assets/JetBrainsMono-Medium.woff2') format('woff2');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* primitives: smoke */
+  --smoke-50: oklch(96.5% 0.005 262);
+  --smoke-100: oklch(92% 0.009 262);
+  --smoke-200: oklch(84% 0.013 262);
+  --smoke-300: oklch(74% 0.016 262);
+  --smoke-400: oklch(62% 0.017 262);
+  --smoke-500: oklch(52% 0.017 262);
+  --smoke-600: oklch(42% 0.017 262);
+  --smoke-700: oklch(33% 0.017 262);
+  --smoke-800: oklch(25% 0.016 262);
+  --smoke-900: oklch(19% 0.014 262);
+  --smoke-950: oklch(14% 0.012 262);
+  /* primitives: sweep */
+  --sweep-200: oklch(88% 0.07 50.5);
+  --sweep-300: oklch(82% 0.115 50.5);
+  --sweep-400: oklch(75% 0.167 50.5);
+  --sweep-500: oklch(67% 0.17 50.5);
+
+  /* the void (PRD: background #000) */
+  --void: oklch(0% 0 0);
+
+  /* what floats over the void */
+  --plate: oklch(14% 0.012 262 / 0.78);
+  --on-plate: var(--smoke-100);
+  --on-plate-muted: var(--smoke-300);
+  --control-hover: oklch(33% 0.017 262 / 0.7);
+  --control-selected: var(--smoke-700);
+  --on-control-selected: var(--smoke-50);
+  --control-disabled: var(--smoke-500);
+  --divider: var(--smoke-700);
+  --primary: var(--sweep-400);
+  --on-primary: var(--smoke-950);
+  --record: var(--sweep-400);
+  --focus: var(--sweep-400);
+  --aligned: var(--sweep-300);
+  --drop-ring: oklch(75% 0.167 50.5 / 0.55);
+  --drop-veil: oklch(0% 0 0 / 0.55);
+
+  /* the About sheet */
+  --sheet: var(--smoke-900);
+  --on-sheet: var(--smoke-100);
+  --on-sheet-muted: var(--smoke-300);
+  --link: var(--sweep-300);
+  --link-hover: var(--sweep-200);
+  --rule: var(--smoke-700);
+  --button-solid: var(--smoke-100);
+  --button-solid-hover: var(--smoke-50);
+  --on-button-solid: var(--smoke-950);
+  --backdrop: oklch(0% 0 0 / 0.62);
+  --selection: var(--sweep-500);
+  --on-selection: var(--smoke-950);
+  --scrollbar-thumb: var(--smoke-600);
+
+  /* depth: rings over transparent borders */
+  --ring: 0 0 0 1px oklch(100% 0 0 / 0.09);
+  --shadow-plate: 0 0 0 1px oklch(100% 0 0 / 0.08), 0 8px 24px oklch(0% 0 0 / 0.5);
+  --shadow-sheet: 0 0 0 1px oklch(100% 0 0 / 0.1), 0 24px 64px oklch(0% 0 0 / 0.7);
+
+  /* type */
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --font-prose: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-han: 'LXGW WenKai TC', 'PingFang TC', 'Heiti TC', 'Noto Sans CJK TC', sans-serif;
+  --text-micro: 0.75rem;
+  --text-label: 0.8125rem;
+  --text-body: 0.9375rem;
+  --text-title: 1rem;
+  --text-sheet-title: 1.375rem;
+
+  /* space */
+  --space-2xs: 2px;
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 12px;
+  --space-lg: 16px;
+  --space-xl: 24px;
+  --space-2xl: 32px;
+
+  /* radii, concentric: plate = control + its 4px padding */
+  --radius-control: 8px;
+  --radius-plate: 12px;
+  --radius-sheet: 16px;
+
+  /* motion */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --dur-fast: 150ms;
+  --dur-enter: 250ms;
+  --dur-notice: 300ms;
+
+  --z-ui: 10;
+  --z-drop: 20;
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --plate: var(--smoke-950);
+    --on-plate-muted: var(--smoke-100);
+    --on-sheet-muted: var(--smoke-100);
+    --control-disabled: var(--smoke-300);
+  }
+}

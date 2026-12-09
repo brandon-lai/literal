@@ -1,0 +1,25 @@
+{
+  "name": "ascii-abyss",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Thousands of letters floating in the dark that line up into a picture from one exact viewpoint",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "atlas": "node tools/build-atlas.mjs",
+    "gate": "node tools/gate.mjs"
+  },
+  "dependencies": {
+    "postprocessing": "6.39.6",
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.187.0",
+    "typescript": "7.0.2",
+    "vite": "8.4.2",
+    "vitest": "5.1.2"
+  }
+}

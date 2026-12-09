@@ -1,0 +1,33 @@
+{
+  "font": "JetBrains Mono ExtraBold 2.304",
+  "size": [
+    560,
+    700
+  ],
+  "grid": 10,
+  "cell": [
+    48,
+    62
+  ],
+  "pad": 4,
+  "pitch": [
+    56,
+    70
+  ],
+  "pxRange": 6,
+  "chars": "!\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~",
+  "ramp": ".-:+=*#%@",
+  "rampCoverage": [
+    0.0417,
+    0.0538,
+    0.0743,
+    0.1546,
+    0.1599,
+    0.17,
+    0.2631,
+    0.2823,
+    0.3642
+  ],
+  "strays": "!\"&',0123456789;<>?ABCDEFGHIJKLMNOPQRSTUVWXYZ^_`abcdefghijklmnopqrstuvwxyz~",
+  "overflow": "$()/[\\]{|}"
+}
